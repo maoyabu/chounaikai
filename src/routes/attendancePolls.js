@@ -11,7 +11,8 @@ import { Notification } from '../models/notification.js';
 import { createNotifications } from '../services/notificationService.js';
 import { attendanceContext, attendanceError, attendanceId, pollValues, responseValues, resolveAttendanceRecipients, attendanceSummary, attendanceWorkbook } from '../services/attendancePollService.js';
 export const attendancePollsRouter = express.Router();
-attendancePollsRouter.use(requireLogin);
+// This router is mounted before public association pages; only guard attendance URLs.
+attendancePollsRouter.use('/:associationId/attendance', requireLogin);
 const root = id => `/associations/${id}/attendance`;
 const scopeFilter = context => ({ scope: context.scope, ...(context.group ? { group: context.group._id } : {}), ...(context.districtGroup ? { districtGroup: context.districtGroup } : {}) });
 const scopeQuery = context => new URLSearchParams({ scope: context.scope, ...(context.group ? { group: String(context.group._id) } : {}), ...(context.districtGroup ? { districtGroup: String(context.districtGroup) } : {}) }).toString();
