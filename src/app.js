@@ -49,6 +49,8 @@ import { securityHeaders, enforceHttps } from './middleware/security.js';
 import { createAuthRateLimiter, createMemoryRateStore, createMongoRateStore } from './middleware/authRateLimit.js';
 import { mongoSecurityOptions } from './config/security.js';
 import { systemContactsRouter } from './routes/systemContacts.js';
+import { siteNoticesRouter } from './routes/siteNotices.js';
+import { siteNoticeStore, siteNoticeLocals } from './services/siteNoticeService.js';
 import { documentsRouter } from './routes/documents.js';
 import { equipmentRouter } from './routes/equipment.js';
 import session from 'express-session';
@@ -143,6 +145,8 @@ export const createApp = ({ mongoUri, sessionSecret, nodeEnv = 'development', pu
     res.locals.showNotificationPrompt = Boolean(req.user && req.session.notificationPromptPending);
     next();
   });
+  // サイト上部のお知らせ（システム管理者メニューで登録）
+  app.use(siteNoticeLocals(siteNoticeStore));
 
   app.use(createAuthRateLimiter({ store: limiterStore, secret: sessionSecret, authenticated: true }));
   app.use(enforceAdminMfa(app.locals.mfaService));
@@ -186,6 +190,7 @@ export const createApp = ({ mongoUri, sessionSecret, nodeEnv = 'development', pu
   app.use('/', privacyAuditRouter);
   app.use('/', siteSecurityRouter);
   app.use('/', systemContactsRouter);
+  app.use('/', siteNoticesRouter);
   app.use('/', faqsRouter);
   app.use('/associations', messageAttachmentsRouter);
   app.use('/associations', attendancePollsRouter);

@@ -1,0 +1,10 @@
+<%- include('partials/head') %>
+<%- include('partials/header') %>
+<main class="page-shell">
+  <a class="back-link" href="/admin">← 管理者メニューへ戻る</a>
+  <section class="page-heading"><div><p class="eyebrow">システム管理</p><h1>お知らせ管理</h1><p>画面上部に表示するお知らせを登録します。表示期間が重なるお知らせは自動で切り替わります。</p></div></section>
+  <link rel="stylesheet" href="/assets/site-notice-admin.css?v=<%= assetVersion %>">
+  <div id="sn-admin" data-api="/admin/notices/api" data-csrf="<%= csrfToken %>"></div>
+  <script src="/assets/site-notice-admin.js?v=<%= assetVersion %>" defer></script>
+</main>
+<%- include('partials/foot') %>
