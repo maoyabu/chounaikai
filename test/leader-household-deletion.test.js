@@ -207,7 +207,8 @@ test('GET preview issues a token without deleting and successful POST consumes i
   await deletionRoute('post').stack.at(-1).handle(req, res, next);
   assert.equal(error, undefined);
   assert.equal(req.session.householdDeletionConfirmation, undefined);
-  assert.equal(redirect, `/associations/${ids.association}/leader?tab=members`);
+  // 世帯は「班の世帯管理」から削除するので、削除後もそこへ戻る
+  assert.equal(redirect, `/associations/${ids.association}/leader/fees`);
   await deletionRoute('post').stack.at(-1).handle(req, res, next);
   assert.equal(error.status, 400);
 });
@@ -233,9 +234,8 @@ test('confirmation page shows members, account preservation, cancel and explicit
   assert.match(html, /method="post"/);
 });
 
-test('leader household list links to the confirmation page and can return to household tab', async () => {
-  const html = await render('leader-dashboard', { association, districtGroups: [household.districtGroup], fiscalYear: 2026, households: [household], membersByHousehold: { [String(ids.household)]: members }, applications: [] });
+test('household detail card (班の世帯管理のモーダル) links to the deletion confirmation page', async () => {
+  const html = await render('partials/leader-household-card', { association, household, householdMembers: members });
   assert.match(html, new RegExp(`href="/associations/${ids.association}/leader/households/${ids.household}/delete"`));
   assert.match(html, /世帯を削除/);
-  assert.match(html, /URLSearchParams/);
 });

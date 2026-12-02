@@ -1,0 +1,19 @@
+<%# 班に所属する世帯の詳細（代表者・会員/役職のタグ・住所と電話・家族・プロフィール写真）。
+    locals: association, household, householdMembers %>
+<% const genderLabels = { male: '男性', female: '女性', other: 'その他', unspecified: '回答なし' };
+   const representative = householdMembers.find((member) => member.isRepresentative);
+   const headName = representative?.name || household.displayName; %>
+<article class="leader-household-card">
+  <div class="member-heading">
+    <div class="leader-household-head">
+      <% if (household.avatar) { %><img class="profile-avatar leader-household-photo" src="<%= household.avatar %>" alt="<%= headName %>さんの写真" loading="lazy"><% } %>
+      <div><strong><%= headName %>さん</strong><span class="member-link-tags"><span class="link-tag <%= household.isLedgerLinked ? 'link-tag-member' : 'link-tag-unlinked' %>"><%= household.isLedgerLinked ? '会員' : '非会員' %></span><% (household.roleTags || []).forEach(tag => { %><span class="link-tag link-tag-admin"><%= tag %></span><% }) %></span><small>世帯代表者・<%= household.districtGroup?.name %></small></div>
+    </div>
+    <span><%= household.address?.postalCode %> <%= household.address?.street %> <%= household.address?.building || '' %><%= household.phone ? `・電話 ${household.phone}` : '' %></span>
+  </div>
+  <details class="household-members-details" open>
+    <summary><span class="household-count-tag"><%= householdMembers.length %>人世帯</span><span class="details-hint">世帯の家族を表示</span></summary>
+    <div class="member-table"><% householdMembers.forEach((member) => { %><div class="leader-household-member"><% if (member.avatar) { %><img class="profile-avatar leader-member-photo" src="<%= member.avatar %>" alt="<%= member.name %>さんの写真" loading="lazy"><% } %><strong><%= member.name %><%= member.isRepresentative ? '（代表者）' : '' %></strong><span class="member-link-tags"><span class="link-tag <%= member.isLedgerLinked ? 'link-tag-member' : 'link-tag-unlinked' %>"><%= member.isLedgerLinked ? '会員' : '非会員' %></span><% (member.roleTags || []).forEach(tag => { %><span class="link-tag link-tag-admin"><%= tag %></span><% }) %></span><% if (member.nameKana) { %><span>よみ：<%= member.nameKana %></span><% } %><span>性別：<%= genderLabels[member.gender] || '—' %></span></div><% }) %></div>
+  </details>
+  <div class="household-deletion-actions"><a class="button button-danger-outline button-small" href="/associations/<%= association._id %>/leader/households/<%= household._id %>/delete">世帯を削除</a></div>
+</article>

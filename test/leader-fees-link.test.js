@@ -11,7 +11,7 @@ import { NeighborhoodAssociation } from '../src/models/neighborhoodAssociation.j
 import { AssociationFeePayment } from '../src/models/associationFeePayment.js';
 import { AnnualLeaderAssignment } from '../src/models/annualLeaderAssignment.js';
 mongoose.connection.db = { admin: () => ({ command: async () => ({}) }) };
-test.beforeEach(t => { t.mock.method(AnnualOfficer, 'find', () => query([])); });
+test.beforeEach(t => { t.mock.method(AnnualOfficer, 'find', () => query([])); t.mock.method(HouseholdMember, 'find', () => query([])); });
 // Linking writes and district conflict flows are covered in location-link.test.js.
 const id = () => new mongoose.Types.ObjectId();
 const query = value => ({ session() { return this; }, populate() { return this; }, select() { return this; }, sort() { return this; }, lean() { return Promise.resolve(value); }, distinct() { return Promise.resolve(value); }, then(resolve, reject) { return Promise.resolve(value).then(resolve, reject); } });
@@ -22,7 +22,8 @@ for (const linked of [false, true]) test(linked ? '台帳に紐付け済みの�
   t.mock.method(AnnualLeaderAssignment, 'find', () => query([district]));
   t.mock.method(NeighborhoodAssociation, 'findById', () => query({}));
   t.mock.method(DistrictGroup, 'find', () => query([]));
-  t.mock.method(AssociationMembership, 'find', () => query([{ user: { _id: user }, household: { _id: oldHousehold } }]));
+  // 他の班の会員は候補に出さない（担当班の会員だけ）
+  t.mock.method(AssociationMembership, 'find', () => query([{ user: { _id: user }, household: { _id: oldHousehold }, districtGroup: district }, { user: { _id: id(), displayname: '他の班の会員' }, household: { _id: id() }, districtGroup: id() }]));
   t.mock.method(HouseholdMember, 'find', () => query([]));
   t.mock.method(Household, 'find', filter => {
     if (filter.districtGroup) return query([{ _id: freeHousehold, districtLabel: '01' }]);
@@ -94,12 +95,12 @@ for (const allowed of [true, false]) test(`会員紐付け解除（${allowed ? '
 });
 
 for (const populated of [true, false]) test(`会員側だけに保存された世帯紐付けも両方の選択肢から除外する（${populated ? '展開済み' : 'IDのみ'}）`, async t => {
-  const linkedUser = id(), freeUser = id(), householdId = id(), freeHouseholdId = id(), profileId = id();
+  const linkedUser = id(), freeUser = id(), householdId = id(), freeHouseholdId = id(), profileId = id(), district = id();
   const memberships = [
-    { user: { _id: linkedUser, displayname: '登録済み会員' }, household: populated ? { _id: householdId } : householdId },
-    { user: { _id: freeUser, displayname: '未紐付け会員' }, household: { _id: profileId } }
+    { user: { _id: linkedUser, displayname: '登録済み会員' }, household: populated ? { _id: householdId } : householdId, districtGroup: district },
+    { user: { _id: freeUser, displayname: '未紐付け会員' }, household: { _id: profileId }, districtGroup: district }
   ];
-  t.mock.method(AnnualLeaderAssignment, 'find', () => query([id()]));
+  t.mock.method(AnnualLeaderAssignment, 'find', () => query([district]));
   t.mock.method(NeighborhoodAssociation, 'findById', () => query({ _id: id() }));
   t.mock.method(DistrictGroup, 'find', () => query([]));
   t.mock.method(AssociationMembership, 'find', () => query(memberships));
@@ -113,7 +114,7 @@ for (const populated of [true, false]) test(`会員側だけに保存された�
   assert.deepEqual(result.linkableHouseholds.map(item => item._id), [freeHouseholdId]);
   assert.equal(result.households[0].representative._id, linkedUser);
   const template = fs.readFileSync('src/views/leader-fees.ejs', 'utf8').replace(/<%- include\('partials\/(?:head|header|foot)'\) %>/g, '');
-  const html = ejs.render(template, { ...result, csrfToken: 'token' });
+  const html = ejs.render(template, { ...result, csrfToken: 'token' }, { filename: `${process.cwd()}/src/views/leader-fees.ejs` });
   const memberOptions = html.match(/<select name="userId" required>([\s\S]*?)<\/select>/)[1];
   assert.ok(!memberOptions.includes(String(linkedUser)));
   assert.ok(memberOptions.includes(String(freeUser)));
@@ -155,4 +156,81 @@ test('家族世帯を台帳に紐付けた後は世帯を二重計上せず、�
   assert.deepEqual(data.linkableHouseholds.map(item => item._id), [free]);
   assert.equal(data.members.length, 0);
   assert.deepEqual(data.leaderHouseholdIds, [String(ledger)]);
+});
+
+test('会員と紐付いた台帳の世帯名から、班に所属する世帯の詳細（家族・写真）をモーダルで開ける', async t => {
+  const head = id(), child = id(), profile = id(), ledger = id(), district = id(), association = id();
+  t.mock.method(AnnualLeaderAssignment, 'find', () => query([district]));
+  t.mock.method(NeighborhoodAssociation, 'findById', () => query({ _id: association, name: '町内会' }));
+  t.mock.method(DistrictGroup, 'find', () => query([{ _id: district, name: '８班' }]));
+  t.mock.method(AssociationMembership, 'find', filter => filter.household
+    ? query([{ household: profile, user: { _id: head, displayname: '大薮 昌幸', avatar: 'https://example.test/profile-images/head/aaa' } }, { household: profile, user: { _id: child, displayname: '大薮 子', avatar: 'https://example.test/profile-images/child/bbb' } }])
+    : query([{ user: { _id: head, displayname: '大薮 昌幸' }, household: { _id: profile, representative: head } }]));
+  t.mock.method(Household, 'find', filter => {
+    if (filter._id?.$in) return query([{ _id: profile, displayName: '大薮世帯', representative: { _id: head, displayname: '大薮 昌幸', avatar: 'https://example.test/profile-images/head/aaa' }, districtGroup: { name: '８班' }, address: { postalCode: '2440817', street: '横浜市' }, phone: '045' }]);
+    if (filter.districtGroup) return query([{ _id: ledger, displayName: '大薮', districtLabel: '8', feeRepresentative: head, profileHousehold: profile }]);
+    return query([{ _id: ledger, displayName: '大薮', districtLabel: '8', feeRepresentative: head, profileHousehold: profile }]);
+  });
+  t.mock.method(HouseholdMember, 'find', () => query([
+    { _id: id(), household: profile, user: head, name: '大薮 昌幸', nameKana: 'おおやぶ', gender: 'male', isRepresentative: true },
+    { _id: id(), household: profile, user: child, name: '大薮 子', nameKana: 'おおやぶ', gender: 'female' },
+    { _id: id(), household: profile, name: '大薮 祖母', nameKana: 'おおやぶ', gender: 'female' }
+  ]));
+  const handler = householdsRouter.stack.find(layer => layer.route?.path === '/:associationId/leader/fees' && layer.route.methods.get).route.stack.at(-1).handle;
+  let result;
+  await handler({ params: { associationId: String(association) }, user: { _id: id() } }, { render(view, data) { result = data; } }, error => { throw error; });
+  const card = result.householdCards[String(ledger)];
+  assert.ok(card, 'linked ledger row has a detail card');
+  assert.equal(card.members.length, 3);
+  const template = fs.readFileSync('src/views/leader-fees.ejs', 'utf8').replace(/<%- include\('partials\/(?:head|header|foot)'\) %>/g, '');
+  const html = ejs.render(template, { ...result, notice: null, csrfToken: 'test' }, { filename: `${process.cwd()}/src/views/leader-fees.ejs` });
+  assert.match(html, new RegExp(`data-open-household-card="${ledger}"`));
+  assert.match(html, new RegExp(`data-household-card="${ledger}"`));
+  assert.match(html, /3人世帯/);
+  assert.match(html, /src="https:\/\/example\.test\/profile-images\/head\/aaa"/);
+  assert.match(html, /src="https:\/\/example\.test\/profile-images\/child\/bbb"/);
+  assert.match(html, /大薮 祖母/);
+  assert.match(html, new RegExp(`/leader/households/${profile}/delete`));
+});
+
+test('班長メニューの「未紐付けメンバー」に、担当班の未紐付け会員だけを赤丸の人数付きで表示する', async t => {
+  const district = id(), other = id(), association = id(), free = id(), linked = id(), ledger = id();
+  t.mock.method(AnnualLeaderAssignment, 'find', () => query([district]));
+  t.mock.method(NeighborhoodAssociation, 'findById', () => query({ _id: association, name: '町内会' }));
+  t.mock.method(DistrictGroup, 'find', () => query([{ _id: district, name: '８班' }]));
+  const { JoinApplication, WithdrawalApplication } = await import('../src/models/workflow.js');
+  t.mock.method(JoinApplication, 'find', () => query([]));
+  t.mock.method(WithdrawalApplication, 'find', () => query([]));
+  t.mock.method(AssociationMembership, 'find', () => query([
+    { user: { _id: free, displayname: '未紐付けさん', username: 'free' }, household: { _id: id(), displayName: '登録時の世帯' }, districtGroup: district, startedAt: new Date('2026-11-01') },
+    { user: { _id: linked, displayname: '紐付け済みさん' }, household: { _id: ledger }, districtGroup: district },
+    { user: { _id: id(), displayname: '他の班さん' }, household: { _id: id() }, districtGroup: other }
+  ]));
+  t.mock.method(Household, 'find', filter => query(filter.districtGroup ? [{ _id: ledger, displayName: '紐付け済み世帯', districtLabel: '8', feeRepresentative: linked }] : [{ _id: ledger, districtLabel: '8', feeRepresentative: linked }]));
+  const handler = householdsRouter.stack.find(layer => layer.route?.path === '/:associationId/leader' && layer.route.methods.get).route.stack.at(-1).handle;
+  let result;
+  await handler({ params: { associationId: String(association) }, user: { _id: id() } }, { status() { return this; }, render(view, data) { result = data; } }, error => { throw error; });
+  assert.deepEqual(result.unlinkedMembers.map(item => item.name), ['未紐付けさん']);
+  assert.equal(result.unlinkedMembers[0].districtName, '８班');
+  assert.equal(result.unlinkedMembers[0].profileHousehold, '登録時の世帯');
+  const template = fs.readFileSync('src/views/leader-dashboard.ejs', 'utf8').replace(/<%- include\('partials\/(?:head|header|foot)'\) %>/g, '');
+  const html = ejs.render(template, { ...result, notice: null, csrfToken: 'test' }, { filename: `${process.cwd()}/src/views/leader-dashboard.ejs` });
+  assert.match(html, /data-leader-tab="unlinked">未紐付けメンバー<span class="tab-count" aria-label="1人">1<\/span>/);
+  assert.match(html, new RegExp(`/leader/fees\\?link=${free}`));
+  assert.doesNotMatch(html, /他の班さん|紐付け済みさん/);
+});
+
+test('班の世帯管理の紐付けは、担当班以外の会員を拒否する', async t => {
+  const district = id(), association = id(), outsider = id();
+  t.mock.method(AnnualLeaderAssignment, 'find', () => query([district]));
+  const exists = t.mock.method(AssociationMembership, 'exists', filter => {
+    assert.deepEqual(filter.districtGroup.$in.map(String), [String(district)]);
+    return Promise.resolve(null);
+  });
+  const handler = householdsRouter.stack.find(layer => layer.route?.path === '/:associationId/leader/fees/link').route.stack.at(-1).handle;
+  let error;
+  await handler({ params: { associationId: String(association) }, user: { _id: id() }, body: { userId: String(outsider), householdId: String(id()) } }, {}, value => { error = value; });
+  assert.equal(exists.mock.callCount(), 1);
+  assert.equal(error.status, 403);
+  assert.match(error.message, /担当班の会員だけ/);
 });

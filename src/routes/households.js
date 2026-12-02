@@ -273,43 +273,65 @@ householdsRouter.post('/:associationId/leader/payments/:householdId/toggle', ver
   } catch (error) { return next(error); }
 });
 
+// 班の世帯台帳と会員の紐付け状況。「班の世帯管理」と班長メニューの「未紐付けメンバー」で同じ判定を使う
+export const loadLeaderLedger = async ({ associationId, userId, districtIds }) => {
+  const leaderAssignments = await AnnualLeaderAssignment.find({ association: associationId, representative: userId, districtGroup: { $in: districtIds }, fiscalYear: annualRoleYearFilter(), cancelledAt: null }).select('household').lean();
+  const leaderHouseholds = leaderAssignments.map(item => item.household).filter(Boolean);
+  const [rosterHouseholds, memberships] = await Promise.all([
+    Household.find({ association: associationId, districtGroup: { $in: districtIds }, active: true, $or: [{ districtLabel: { $exists: true, $nin: ['', null] } }, { _id: { $in: leaderHouseholds } }, { representative: userId }, { feeRepresentative: userId }] }).populate('representative', 'displayname username').populate('feeRepresentative', 'displayname username').populate('districtGroup', 'name').sort({ districtLabel: 1, displayName: 1 }).lean(),
+    AssociationMembership.find({ association: associationId, status: 'active' }).select('user household districtGroup startedAt').populate('user', 'displayname username').populate('household', 'displayName representative').sort({ startedAt: 1 }).lean()
+  ]);
+  const profileIds = new Set(rosterHouseholds.map(item => String(item.profileHousehold || '')).filter(Boolean));
+  const households = rosterHouseholds.filter(item => item.districtLabel || !profileIds.has(String(item._id)));
+  // 入会時のプロフィール世帯と、班長が登録した世帯台帳は別の情報。
+  // 台帳への紐付け（または既存の feeRepresentative）だけを重複扱いにする。
+  const linkedHouseholds = await Household.find({ association: associationId, active: true, $or: [{ districtLabel: { $exists: true, $nin: ['', null] } }, { feeRepresentative: { $ne: null } }] }).select('representative feeRepresentative profileHousehold districtLabel').lean();
+  const refId = value => value ? String(value._id || value) : '';
+  const isLedger = item => Boolean(item.districtLabel || item.feeRepresentative) && !(item.districtLabel === '班長世帯' && !item.representative);
+  const ledgerHouseholds = [...linkedHouseholds, ...households].filter(isLedger);
+  const ledgerHouseholdIds = new Set(ledgerHouseholds.flatMap(item => [item._id, item.profileHousehold]).filter(Boolean).map(refId));
+  const linkedUserIds = new Set(ledgerHouseholds.flatMap(item => [item.representative, item.feeRepresentative]).filter(Boolean).map(refId));
+  const linkedHouseholdIds = new Set(ledgerHouseholds.filter(item => item.representative || item.feeRepresentative).map(item => refId(item._id)));
+  // Check both directions: older/partially saved links may only exist on membership.household.
+  // A profile household outside the ledger is still eligible for linking.
+  const membersByLedgerHousehold = new Map();
+  for (const membership of memberships) {
+    const householdId = refId(membership.household);
+    if (!membership.user || !ledgerHouseholdIds.has(householdId)) continue;
+    linkedUserIds.add(refId(membership.user));
+    linkedHouseholdIds.add(householdId);
+    if (!membersByLedgerHousehold.has(householdId)) membersByLedgerHousehold.set(householdId, membership.user);
+  }
+  const linkableHouseholds = households.filter(household => household.districtLabel && !linkedHouseholdIds.has(refId(household._id)) && !(household.districtLabel === '班長世帯' && !household.representative));
+  // 紐付けの候補（＝未紐付けメンバー）は自分の担当班の会員だけ。班長本人は所属班が違っても候補に含める
+  const ownDistricts = new Set(districtIds.map(refId));
+  const leaderMembers = memberships.filter(item => item.user && !linkedUserIds.has(refId(item.user))
+    && (ownDistricts.has(refId(item.districtGroup)) || refId(item.user) === refId(userId)));
+  return { households, memberships, linkedUserIds, membersByLedgerHousehold, linkableHouseholds, leaderMembers, refId };
+};
+
 householdsRouter.get('/:associationId/leader/fees', async (req, res, next) => {
   try {
     const districtIds = await loadLeaderDistrictIds(req.params.associationId, req.user._id);
     if (!districtIds.length) throw fail('現在年度の班長だけが利用できます。', 403);
-    const leaderAssignments = await AnnualLeaderAssignment.find({ association: req.params.associationId, representative: req.user._id, districtGroup: { $in: districtIds }, fiscalYear: annualRoleYearFilter(), cancelledAt: null }).select('household').lean();
-    const leaderHouseholds = leaderAssignments.map(item => item.household).filter(Boolean);
-    const [association, districtGroups, rosterHouseholds, memberships] = await Promise.all([
+    const [association, districtGroups, ledger] = await Promise.all([
       NeighborhoodAssociation.findById(req.params.associationId).lean(),
       DistrictGroup.find({ _id: { $in: districtIds } }).sort({ sortOrder: 1, name: 1 }).lean(),
-      Household.find({ association: req.params.associationId, districtGroup: { $in: districtIds }, active: true, $or: [{ districtLabel: { $exists: true, $nin: ['', null] } }, { _id: { $in: leaderHouseholds } }, { representative: req.user._id }, { feeRepresentative: req.user._id }] }).populate('representative', 'displayname username').populate('feeRepresentative', 'displayname username').populate('districtGroup', 'name').sort({ districtLabel: 1, displayName: 1 }).lean(),
-      AssociationMembership.find({ association: req.params.associationId, status: 'active' }).select('user household districtGroup startedAt').populate('user', 'displayname username').populate('household', 'displayName representative').sort({ startedAt: 1 }).lean()
+      loadLeaderLedger({ associationId: req.params.associationId, userId: req.user._id, districtIds })
     ]);
-    const profileIds = new Set(rosterHouseholds.map(item => String(item.profileHousehold || '')).filter(Boolean));
-    const households = rosterHouseholds.filter(item => item.districtLabel || !profileIds.has(String(item._id)));
-    // 入会時のプロフィール世帯と、班長が登録した世帯台帳は別の情報。
-    // 台帳への紐付け（または既存の feeRepresentative）だけを重複扱いにする。
-    const linkedHouseholds = await Household.find({ association: req.params.associationId, active: true, $or: [{ districtLabel: { $exists: true, $nin: ['', null] } }, { feeRepresentative: { $ne: null } }] }).select('representative feeRepresentative profileHousehold districtLabel').lean();
-    const refId = value => value ? String(value._id || value) : '';
-    const isLedger = item => Boolean(item.districtLabel || item.feeRepresentative) && !(item.districtLabel === '班長世帯' && !item.representative);
-    const ledgerHouseholds = [...linkedHouseholds, ...households].filter(isLedger);
-    const ledgerHouseholdIds = new Set(ledgerHouseholds.flatMap(item => [item._id, item.profileHousehold]).filter(Boolean).map(refId));
-    const linkedUserIds = new Set(ledgerHouseholds.flatMap(item => [item.representative, item.feeRepresentative]).filter(Boolean).map(refId));
-    const linkedHouseholdIds = new Set(ledgerHouseholds.filter(item => item.representative || item.feeRepresentative).map(item => refId(item._id)));
-    // Check both directions: older/partially saved links may only exist on membership.household.
-    // A profile household outside the ledger is still eligible for linking.
-    const membersByLedgerHousehold = new Map();
-    for (const membership of memberships) {
-      const householdId = refId(membership.household);
-      if (!membership.user || !ledgerHouseholdIds.has(householdId)) continue;
-      linkedUserIds.add(refId(membership.user));
-      linkedHouseholdIds.add(householdId);
-      if (!membersByLedgerHousehold.has(householdId)) membersByLedgerHousehold.set(householdId, membership.user);
-    }
-    const linkableHouseholds = households.filter(household => household.districtLabel && !linkedHouseholdIds.has(refId(household._id)) && !(household.districtLabel === '班長世帯' && !household.representative));
-    const leaderMembers = memberships.filter(item => item.user && !linkedUserIds.has(refId(item.user)));
+    const { households, memberships, membersByLedgerHousehold, linkableHouseholds, leaderMembers, refId } = ledger;
     const memberTags = await loadMemberTags(req.params.associationId);
-    return res.render('leader-fees', { title: '班の世帯管理', association, districtGroups, households: households.map((household) => ({ ...household, isLedgerLinked: memberTags.isLinked(household.feeRepresentative || household.representative, household._id), roleTags: memberTags.roles([household.representative, household.feeRepresentative, ...memberships.filter(item => [refId(household._id), refId(household.profileHousehold)].includes(refId(item.household))).map(item => item.user)]), representative: household.representative || household.feeRepresentative || membersByLedgerHousehold.get(refId(household._id)) })), leaderHouseholdIds: households.filter((household) => String(household.representative?._id || household.representative || household.feeRepresentative?._id || household.feeRepresentative) === String(req.user._id)).map((household) => String(household._id)), members: leaderMembers, linkableHouseholds });
+    // 会員と紐付いた世帯は、世帯名から「班に所属する世帯」の詳細（家族・写真）を開けるようにする
+    const cards = await loadDistrictHouseholdCards({ associationId: req.params.associationId, districtIds });
+    const cardByHousehold = new Map(cards.households.map(item => [refId(item._id), item]));
+    const cardByUser = new Map(cards.households.filter(item => item.representative).map(item => [refId(item.representative), item]));
+    const householdCards = {};
+    for (const household of households) {
+      const card = cardByHousehold.get(refId(household.profileHousehold)) || cardByHousehold.get(refId(household._id))
+        || cardByUser.get(refId(household.feeRepresentative)) || cardByUser.get(refId(household.representative)) || cardByUser.get(refId(membersByLedgerHousehold.get(refId(household._id))));
+      if (card) householdCards[refId(household._id)] = { household: card, members: cards.membersByHousehold[refId(card._id)] || [] };
+    }
+    return res.render('leader-fees', { title: '班の世帯管理', householdCards, association, districtGroups, households: households.map((household) => ({ ...household, isLedgerLinked: memberTags.isLinked(household.feeRepresentative || household.representative, household._id), roleTags: memberTags.roles([household.representative, household.feeRepresentative, ...memberships.filter(item => [refId(household._id), refId(household.profileHousehold)].includes(refId(item.household))).map(item => item.user)]), representative: household.representative || household.feeRepresentative || membersByLedgerHousehold.get(refId(household._id)) })), leaderHouseholdIds: households.filter((household) => String(household.representative?._id || household.representative || household.feeRepresentative?._id || household.feeRepresentative) === String(req.user._id)).map((household) => String(household._id)), members: leaderMembers, linkableHouseholds });
   } catch (error) { return next(error); }
 });
 
@@ -355,6 +377,14 @@ householdsRouter.post('/:associationId/leader/fees/:householdId/delete', verifyC
 
 householdsRouter.post('/:associationId/leader/fees/link', verifyCsrfToken, async (req, res, next) => {
   try {
+    // 画面のプルダウンと同じく、紐付けられるのは自分の担当班の会員（と班長本人）だけ
+    const districtIds = await loadLeaderDistrictIds(req.params.associationId, req.user._id);
+    if (!districtIds.length) throw fail('現在年度の班長だけが利用できます。', 403);
+    const userId = String(req.body.userId || '');
+    if (userId !== String(req.user._id)) {
+      const ownMember = mongoose.isValidObjectId(userId) && await AssociationMembership.exists({ association: req.params.associationId, user: userId, status: 'active', districtGroup: { $in: districtIds } });
+      if (!ownMember) throw fail('自分の担当班の会員だけを紐付けられます。', 403);
+    }
     return await handleLocationLink(req, res, { kind: 'ledger', recordId: req.body.householdId, manager: false });
   } catch (error) { return next(error); }
 });
@@ -401,43 +431,63 @@ householdsRouter.post('/:associationId/leader/households/:householdId/delete', v
     const result = await deleteLeaderHousehold({ associationId: req.params.associationId, householdId: req.params.householdId, actor: req.user, expectedFingerprint: confirmation.fingerprint });
     delete req.session.householdDeletionConfirmation;
     req.session.notice = `「${result.household.displayName}」を班の一覧から削除しました。履歴と共通アカウントは保持しています。`;
-    return res.redirect(result.removedOwnMembership ? '/dashboard' : `/associations/${req.params.associationId}/leader?tab=members`);
+    return res.redirect(result.removedOwnMembership ? '/dashboard' : `/associations/${req.params.associationId}/leader/fees`);
   } catch (error) { return next(error); }
 });
+
+// 班に所属する世帯（会員の世帯）と家族の一覧。班の世帯管理の「世帯の詳細」モーダルで使う。
+// プロフィール写真（users.avatar）があれば、代表者と家族に添える。
+export const loadDistrictHouseholdCards = async ({ associationId, districtIds }) => {
+  const memberships = await AssociationMembership.find({ association: associationId, districtGroup: { $in: districtIds }, status: 'active', household: { $exists: true } }).select('household user').populate('user', 'displayname username avatar').lean();
+  const households = (await Household.find({ _id: { $in: memberships.map((item) => item.household) }, association: associationId, active: true }).populate('representative', 'displayname username email avatar').populate('districtGroup', 'name').sort('displayName').lean()).map((household) => ({ ...household, address: household.address || {} }));
+  const members = await HouseholdMember.find({ association: associationId, household: { $in: households.map((item) => item._id) }, endsAt: null }).sort({ birthDate: 1 }).lean();
+  const membersByHousehold = Object.groupBy ? Object.groupBy(members, (item) => String(item.household)) : members.reduce((result, item) => ((result[String(item.household)] ||= []).push(item), result), {});
+  // An active account is still a resident when older data lacks a family row.
+  for (const household of households) {
+    const key = String(household._id);
+    if (membersByHousehold[key]?.length) continue;
+    membersByHousehold[key] = memberships.filter(item => String(item.household) === key && item.user?._id).map(item => ({
+      _id: `account-${item.user._id}`, household: household._id, user: item.user._id,
+      name: item.user.displayname || item.user.username, isRepresentative: String(household.representative?._id || household.representative || '') === String(item.user._id)
+    }));
+  }
+  // 家族のプロフィール写真（会員登録済みの家族だけ）
+  const avatars = new Map(memberships.filter(item => item.user?.avatar).map(item => [String(item.user._id), item.user.avatar]));
+  if (households.length) {
+    const memberTags = await loadMemberTags(associationId);
+    for (const household of households) {
+      const family = membersByHousehold[String(household._id)] || [];
+      household.isLedgerLinked = memberTags.isLinked(household.representative, household._id);
+      household.roleTags = memberTags.roles([household.representative, ...family.map(member => member.user)]);
+      household.avatar = household.representative?.avatar || avatars.get(String(household.representative?._id || household.representative || '')) || '';
+      for (const member of family) {
+        member.isLedgerLinked = Boolean(member.user) && memberTags.isLinked(member.user, household._id);
+        member.roleTags = memberTags.roles([member.user]);
+        member.avatar = member.user ? avatars.get(String(member.user)) || (member.isRepresentative ? household.avatar : '') : '';
+      }
+    }
+  }
+  return { households, membersByHousehold };
+};
 
 householdsRouter.get('/:associationId/leader', async (req, res, next) => {
   try {
     const districtIds = await loadLeaderDistrictIds(req.params.associationId, req.user._id);
     if (!districtIds.length) return res.status(403).render('error', { title: '権限がありません', message: '現在年度の班長だけが利用できます。' });
-    const [association, districtGroups, applications, memberships] = await Promise.all([
+    const [association, districtGroups, applications, withdrawalApplications] = await Promise.all([
       NeighborhoodAssociation.findById(req.params.associationId).lean(), DistrictGroup.find({ _id: { $in: districtIds } }).sort({ sortOrder: 1, name: 1 }).lean(),
       JoinApplication.find({ association: req.params.associationId, districtGroup: { $in: districtIds }, status: 'pending' }).populate('applicant', 'displayname username email').populate('invitedBy', 'displayname username email').populate('districtGroup', 'name').populate('household').sort({ createdAt: 1 }).lean(),
-      AssociationMembership.find({ association: req.params.associationId, districtGroup: { $in: districtIds }, status: 'active', household: { $exists: true } }).select('household user').populate('user', 'displayname username').lean()
+      WithdrawalApplication.find({ association: req.params.associationId, districtGroup: { $in: districtIds }, status: 'pending' }).populate('requestedBy', 'displayname username email').populate('household', 'displayName').populate('districtGroup', 'name').populate('successor', 'displayname username').sort({ createdAt: 1 }).lean()
     ]);
-    const households = (await Household.find({ _id: { $in: memberships.map((item) => item.household) }, association: req.params.associationId, active: true }).populate('representative', 'displayname username email').populate('districtGroup', 'name').sort('displayName').lean()).map((household) => ({ ...household, address: household.address || {} }));
-    const members = await HouseholdMember.find({ association: req.params.associationId, household: { $in: households.map((item) => item._id) }, endsAt: null }).sort({ birthDate: 1 }).lean();
-    const withdrawalApplications = await WithdrawalApplication.find({ association: req.params.associationId, districtGroup: { $in: districtIds }, status: 'pending' }).populate('requestedBy', 'displayname username email').populate('household', 'displayName').populate('districtGroup', 'name').populate('successor', 'displayname username').sort({ createdAt: 1 }).lean();
-    const membersByHousehold = Object.groupBy ? Object.groupBy(members, (item) => String(item.household)) : members.reduce((result, item) => ((result[String(item.household)] ||= []).push(item), result), {});
-    // An active account is still a resident when older data lacks a family row.
-    for (const household of households) {
-      const key = String(household._id);
-      if (membersByHousehold[key]?.length) continue;
-      membersByHousehold[key] = memberships.filter(item => String(item.household) === key && item.user?._id).map(item => ({
-        _id: `account-${item.user._id}`, household: household._id, user: item.user._id,
-        name: item.user.displayname || item.user.username, isRepresentative: String(household.representative?._id || household.representative || '') === String(item.user._id)
-      }));
-    }
-    const memberTags = await loadMemberTags(req.params.associationId);
-    for (const household of households) {
-      const family = membersByHousehold[String(household._id)] || [];
-      household.isLedgerLinked = memberTags.isLinked(household.representative, household._id);
-      household.roleTags = memberTags.roles([household.representative, ...family.map(member => member.user)]);
-      for (const member of family) {
-        member.isLedgerLinked = Boolean(member.user) && memberTags.isLinked(member.user, household._id);
-        member.roleTags = memberTags.roles([member.user]);
-      }
-    }
-    return res.render('leader-dashboard', { title: '班長メニュー', association, districtGroups, applications, withdrawalApplications, households, membersByHousehold, fiscalYear: currentFiscalYear() });
+    // 会員登録は済んでいるが、班の世帯台帳とまだ紐付いていない担当班の会員
+    const { leaderMembers } = await loadLeaderLedger({ associationId: req.params.associationId, userId: req.user._id, districtIds });
+    const districtName = new Map(districtGroups.map(item => [String(item._id), item.name]));
+    const unlinkedMembers = leaderMembers.map(item => ({
+      userId: String(item.user._id), name: item.user.displayname || item.user.username, username: item.user.username,
+      districtName: districtName.get(String(item.districtGroup || '')) || '', profileHousehold: item.household?.displayName || '', startedAt: item.startedAt || null
+    }));
+    // 班に所属する世帯は「班の世帯管理」の世帯名から詳細（モーダル）で確認する
+    return res.render('leader-dashboard', { title: '班長メニュー', association, districtGroups, applications, withdrawalApplications, unlinkedMembers, fiscalYear: currentFiscalYear() });
   } catch (error) { return next(error); }
 });
 

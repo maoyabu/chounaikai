@@ -5,7 +5,7 @@ import mongoose from 'mongoose';
 import fs from 'node:fs';
 import ejs from 'ejs';
 import { linkHouseholdLedger } from '../src/services/householdLedgerLinkService.js';
-import { householdsRouter } from '../src/routes/households.js';
+import { loadDistrictHouseholdCards } from '../src/routes/households.js';
 import { Household, HouseholdMember, DistrictGroup } from '../src/models/organization.js';
 import { AssociationMembership } from '../src/models/associationMembership.js';
 import { AnnualLeaderAssignment } from '../src/models/annualLeaderAssignment.js';
@@ -57,7 +57,7 @@ test('紐付け保存に失敗した場合は所属世帯と家族会員の班�
   assert.equal(restored.mock.calls[0].arguments[1].$set.districtGroup, oldDistrict);
 });
 
-for (const familySize of [4, 0]) test(`班のメンバーは家族情報${familySize}件を参照し、人数と家族一覧を表示する`, async t => {
+for (const familySize of [4, 0]) test(`班に所属する世帯の詳細は家族情報${familySize}件を参照し、人数と家族一覧を表示する`, async t => {
   t.mock.method(AnnualOfficer, 'find', () => query([]));
   const association = id(), profile = id(), district = id(), head = id();
   const memberships = [{ household: profile, user: { _id: head, displayname: '世帯主' } }];
@@ -79,12 +79,11 @@ for (const familySize of [4, 0]) test(`班のメンバーは家族情報${family
     assert.equal(filter.endsAt, null);
     return query(family);
   });
-  const handler = householdsRouter.stack.find(layer => layer.route?.path === '/:associationId/leader').route.stack.at(-1).handle;
-  let data;
-  await handler({ params: { associationId: String(association) }, user: { _id: head } }, { render(view, values) { data = values; } }, error => { throw error; });
+  // 班に所属する世帯は「班の世帯管理」のモーダルで表示する（共通の読み込み関数とカード）
+  const data = await loadDistrictHouseholdCards({ associationId: String(association), districtIds: [district] });
   assert.equal(data.membersByHousehold[String(profile)].length, familySize || 1);
-  const template = fs.readFileSync('src/views/leader-dashboard.ejs', 'utf8').replace(/<%- include\('partials\/(?:head|header|foot)'\) %>/g, '');
-  const html = ejs.render(template, { ...data, notice: null, csrfToken: 'test' }, { filename: `${process.cwd()}/src/views/leader-dashboard.ejs` });
+  const template = fs.readFileSync('src/views/partials/leader-household-card.ejs', 'utf8');
+  const html = ejs.render(template, { association: { _id: association }, household: data.households[0], householdMembers: data.membersByHousehold[String(profile)] }, { filename: `${process.cwd()}/src/views/partials/leader-household-card.ejs` });
   assert.ok(html.includes(`${familySize || 1}人世帯`));
   if (familySize) for (const member of family) assert.ok(html.includes(member.name));
 });

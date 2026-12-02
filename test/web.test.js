@@ -424,20 +424,26 @@ test('leader view renders pending application count and district members', async
     households: [], membersByHousehold: {}
   });
   assert.match(html, /class="tab-count">1</);
-  assert.match(html, /班に所属する世帯/);
+  // 左（6）：班内の連絡・参加申請・退会申請、右（4）：出欠・世帯管理・会費。班のメンバーのタブは無くした
+  assert.match(html, /class="leader-columns"/);
+  assert.doesNotMatch(html, /data-leader-tab="members"|班に所属する世帯/);
+  const main = html.indexOf('class="leader-main"'), menu = html.indexOf('class="leader-menu"');
+  assert.ok(main > 0 && menu > main);
+  for (const text of ['班内の連絡', 'data-leader-tab="applications"', 'data-leader-tab="withdrawals"']) { const at = html.indexOf(text); assert.ok(at > main && at < menu, text); }
+  const order = ['/attendance?scope=district', '/leader/fees', '/leader/payments'].map(href => html.indexOf(href));
+  assert.ok(order.every(at => at > menu) && order[0] < order[1] && order[1] < order[2], order.join(','));
 });
 
-test('leader member list shows a household count and hides private contact details', async () => {
+test('leader household card shows a household count, photos and hides private contact details', async () => {
   const id = '507f1f77bcf86cd799439011';
-  const html = await renderView(path.join(dirname, '../src/views/leader-dashboard.ejs'), {
-    title: '班長', csrfToken: 'test-token', notice: null, currentPath: `/associations/${id}/leader`,
-    currentUser: { username: 'leader', email: 'leader@example.test' }, association: { _id: id, name: 'テスト町内会' },
-    districtGroups: [{ _id: id, name: '1班' }], fiscalYear: 2026, applications: [],
-    households: [{ _id: id, displayName: '山田世帯', districtGroup: { name: '1班' }, address: { postalCode: '100-0001', street: '東京都' } }],
-    membersByHousehold: { [id]: [{ name: '山田 太郎', nameKana: 'やまだ たろう', gender: 'male', isRepresentative: true, email: 'private@example.test', lineAccount: 'private-line', birthDate: new Date('1990-01-01') }, { name: '山田 花子', nameKana: 'やまだ はなこ', gender: 'female' }] }
+  const html = await renderView(path.join(dirname, '../src/views/partials/leader-household-card.ejs'), {
+    association: { _id: id, name: 'テスト町内会' },
+    household: { _id: id, displayName: '山田世帯', districtGroup: { name: '1班' }, address: { postalCode: '100-0001', street: '東京都' }, avatar: '/profile-images/a/b' },
+    householdMembers: [{ name: '山田 太郎', nameKana: 'やまだ たろう', gender: 'male', isRepresentative: true, email: 'private@example.test', lineAccount: 'private-line', birthDate: new Date('1990-01-01'), avatar: '/profile-images/a/b' }, { name: '山田 花子', nameKana: 'やまだ はなこ', gender: 'female' }]
   });
   assert.match(html, /class="household-count-tag">2人世帯/);
   assert.match(html, /山田 太郎さん/);
+  assert.match(html, /src="\/profile-images\/a\/b"/);
   assert.doesNotMatch(html, /private@example\.test|private-line|1990/);
 });
 

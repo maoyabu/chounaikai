@@ -1,0 +1,26 @@
+/* 班長メニュー: 左に連絡と申請（6）、右にメニュー（4） */
+.leader-columns { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 4fr); gap: 20px; align-items: start; margin-top: 20px; }
+.leader-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.leader-main > *, .leader-menu > * { margin: 0; }
+.leader-main .management-tabs { margin: 0; }
+@media (max-width: 860px) { .leader-columns { grid-template-columns: 1fr; } }
+
+/* 班の世帯管理: 世帯の詳細モーダル */
+.household-card-modal { width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 32px); overflow: auto; border: 0; border-radius: 14px; padding: 0; box-shadow: 0 20px 48px #18243440; }
+.household-card-modal::backdrop { background: #17232266; }
+.household-card-modal .household-card-modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 1.1rem 1.4rem; border-bottom: 1px solid var(--line, #e1e5ea); }
+.household-card-modal .household-card-modal-head h2 { margin: 0; font-size: 1.1rem; }
+.household-card-modal .household-card-modal-body { padding: 1.2rem 1.4rem 1.4rem; }
+.household-card-modal .dialog-close { border: 0; background: none; font-size: 24px; line-height: 1; cursor: pointer; color: #44505c; padding: 4px 8px; }
+.household-name-button { border: 0; background: none; padding: 0; font: inherit; font-weight: inherit; color: var(--green, #176b4d); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-align: left; }
+.leader-household-head { display: flex; align-items: center; gap: .8rem; }
+.leader-household-photo { width: 3.5rem; height: 3.5rem; border-radius: 50%; object-fit: cover; flex: 0 0 3.5rem; }
+.leader-member-photo { width: 2.4rem; height: 2.4rem; border-radius: 50%; object-fit: cover; }
+.leader-household-member { align-items: center; }
+
+/* 未紐付けメンバー */
+.unlinked-member-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.unlinked-member { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: .8rem 1rem; border: 1px solid var(--line, #e1e5ea); border-radius: .8rem; background: #fff; }
+.unlinked-member strong { display: block; }
+.unlinked-member small { color: var(--muted, #697586); overflow-wrap: anywhere; }
+@media (max-width: 600px) { .unlinked-member { flex-direction: column; align-items: flex-start; } }
