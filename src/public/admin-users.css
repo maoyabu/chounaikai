@@ -36,7 +36,10 @@
 #users-admin .ua-error { min-height: 1.2em; margin: 0; }
 #users-admin .ua-empty { color: #697586; padding: 18px; text-align: center; background: #fff; border: 1px dashed #d8dfe6; border-radius: 8px; }
 #users-admin [hidden] { display: none !important; }
+#users-admin .aa-filters { grid-template-columns: 2fr 1fr; }
+#users-admin .ua-dl dd a, #users-admin .ua-table a { color: #087f73; }
 @media (max-width: 760px) {
+  #users-admin .aa-filters { grid-template-columns: 1fr; }
   #users-admin .ua-filters { grid-template-columns: 1fr 1fr; }
   #users-admin .ua-filters label:first-child { grid-column: 1 / -1; }
   #users-admin .ua-row { grid-template-columns: 1fr; }

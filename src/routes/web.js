@@ -34,7 +34,7 @@ import { loadHouseholdInvitation, acceptHouseholdInvitation, countPendingLeaderA
 import { deleteNotification, markNotificationRead, syncCompletedNotifications, updateNotificationState, notificationPriority, enrichNotificationStates, notificationSortRank } from '../services/notificationInboxService.js';
 import { requireLogin, requireSystemAdmin } from '../middleware/auth.js';
 import { provideCsrfToken, verifyCsrfToken } from '../middleware/csrf.js';
-import { approveAssociation, hideAssociation, permanentlyDeleteAssociation, requestAssociation, restoreAssociation } from '../services/associationService.js';
+import { approveAssociation, hideAssociation, requestAssociation, restoreAssociation } from '../services/associationService.js';
 import { registerUser } from '../services/userService.js';
 import { assertMailConfigured, resendVerification, sendVerificationEmail, verifyEmailToken } from '../services/emailVerificationService.js';
 import { acceptProfileImage, persistProfileImage } from '../services/profileImageService.js';
@@ -817,7 +817,7 @@ webRouter.post('/admin/associations/:associationId/approve', requireSystemAdmin,
     if (!association) return res.status(404).render('error', { title: '町内会が見つかりません', message: '指定された町内会を確認できませんでした。' });
     await approveAssociation({ association, actor: req.user, requestMeta: { requestId: req.get('x-request-id'), ip: req.ip } });
     req.session.notice = `「${association.name}」を承認し、申請者を町内会管理者にしました。`;
-    return res.redirect('/admin');
+    return res.redirect(`/admin/associations?association=${association._id}`);
   } catch (error) { return next(error); }
 });
 
@@ -826,14 +826,11 @@ webRouter.post('/admin/associations/:associationId/delete', requireSystemAdmin, 
     if (!mongoose.isValidObjectId(req.params.associationId)) return res.status(404).render('error', { title: '町内会が見つかりません', message: '指定された町内会を確認できませんでした。' });
     const association = await NeighborhoodAssociation.findById(req.params.associationId);
     if (!association) return res.status(404).render('error', { title: '町内会が見つかりません', message: '指定された町内会を確認できませんでした。' });
-    if (req.body.deleteMode === 'permanent') {
-      await permanentlyDeleteAssociation({ association });
-      req.session.notice = `「${association.name}」を完全に削除しました。`;
-    } else {
-      await hideAssociation({ association, actor: req.user, requestMeta: { requestId: req.get('x-request-id'), ip: req.ip } });
-      req.session.notice = `「${association.name}」を非表示にしました。`;
-    }
-    return res.redirect('/admin');
+    // 完全な削除は元に戻せないため、本人確認のある「町内会管理」（/admin/associations）からだけ行う
+    if (req.body.deleteMode === 'permanent') return res.redirect(`/admin/associations?association=${association._id}`);
+    await hideAssociation({ association, actor: req.user, requestMeta: { requestId: req.get('x-request-id'), ip: req.ip } });
+    req.session.notice = `「${association.name}」を非表示にしました。`;
+    return res.redirect(`/admin/associations?association=${association._id}`);
   } catch (error) { return next(error); }
 });
 
@@ -844,7 +841,7 @@ webRouter.post('/admin/associations/:associationId/restore', requireSystemAdmin,
     if (!association) return res.status(404).render('error', { title: '町内会が見つかりません', message: '指定された町内会を確認できませんでした。' });
     await restoreAssociation({ association, actor: req.user, requestMeta: { requestId: req.get('x-request-id'), ip: req.ip } });
     req.session.notice = `「${association.name}」を再表示しました。`;
-    return res.redirect('/admin');
+    return res.redirect(`/admin/associations?association=${association._id}`);
   } catch (error) { return next(error); }
 });
 

@@ -1,0 +1,38 @@
+<%- include('partials/head') %>
+<%- include('partials/header') %>
+<main class="page-shell">
+  <a class="back-link" href="/admin">← 管理者メニューへ戻る</a>
+  <section class="page-heading"><div><p class="eyebrow">システム管理</p><h1>町内会管理</h1><p>町内会の申請の承認、表示・非表示の切り替え、削除を行います。申請者や町内会管理者の名前の表示は「個人情報の閲覧監査ログ」に記録されます。</p></div></section>
+  <link rel="stylesheet" href="/assets/admin-users.css?v=<%= assetVersion %>">
+  <div id="users-admin" class="associations-admin" data-csrf="<%= csrfToken %>">
+    <form class="content-card ua-filters aa-filters" data-filters>
+      <label>キーワード<input type="search" name="q" placeholder="町内会名・地域・管理者名" autocomplete="off"></label>
+      <label>状態<select name="status"><option value="">すべて</option><% Object.entries(statuses).forEach(([value, label]) => { %><option value="<%= value %>"><%= label %></option><% }) %></select></label>
+    </form>
+    <p class="ua-count" role="status" data-count>読み込み中...</p>
+    <div class="ua-list" data-list></div>
+
+    <dialog class="officer-dialog ua-detail" data-detail aria-labelledby="aa-detail-title">
+      <div class="dialog-heading"><div><p class="eyebrow">町内会の詳細</p><h2 id="aa-detail-title" data-detail-title></h2></div><button type="button" class="dialog-close" data-action="close-detail" aria-label="閉じる">×</button></div>
+      <div data-detail-body></div>
+      <p class="ua-message" role="status" data-detail-message></p>
+    </dialog>
+
+    <dialog class="officer-dialog ua-reauth" data-reauth-dialog>
+      <form class="form-stack" data-reauth-form>
+        <div class="dialog-heading"><div><p class="eyebrow">安全のための確認</p><h2>本人確認</h2></div></div>
+        <p>町内会の完全な削除の前に、パスワード<span data-mfa-only>と認証アプリのコード</span>を入力してください。確認後 10 分間は再入力が不要です。</p>
+        <label>現在のパスワード<input type="password" name="password" autocomplete="current-password" required></label>
+        <div data-mfa-only>
+          <label>認証アプリの6桁コード<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></label>
+          <label>または未使用の復旧コード<input name="recoveryCode" autocomplete="off"></label>
+          <p class="help-text">どちらか一方を入力してください。</p>
+        </div>
+        <p class="ua-error" role="alert" data-reauth-error></p>
+        <div class="form-actions"><button type="button" class="button button-quiet" data-action="reauth-cancel">キャンセル</button><button type="submit" class="button button-primary">確認する</button></div>
+      </form>
+    </dialog>
+  </div>
+  <script src="/assets/admin-associations.js?v=<%= assetVersion %>" defer></script>
+</main>
+<%- include('partials/foot') %>

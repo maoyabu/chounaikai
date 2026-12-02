@@ -176,5 +176,9 @@
     if (row) openDetail(row.getAttribute('data-user'));
   });
 
-  load();
+  load().then(function () {
+    // 町内会管理などからのリンク（/admin/users?user=ID）は、その人の詳細を開く
+    var id = new URLSearchParams(window.location.search).get('user');
+    if (id) openDetail(id);
+  });
 })();

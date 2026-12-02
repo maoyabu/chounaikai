@@ -52,6 +52,7 @@ import { systemContactsRouter } from './routes/systemContacts.js';
 import { siteNoticesRouter } from './routes/siteNotices.js';
 import { systemDataRouter } from './routes/systemData.js';
 import { systemUsersRouter } from './routes/systemUsers.js';
+import { systemAssociationsRouter } from './routes/systemAssociations.js';
 import { createSystemBackupService, createKeyCheckers } from './services/systemBackupService.js';
 import { siteNoticeStore, siteNoticeLocals } from './services/siteNoticeService.js';
 import { documentsRouter } from './routes/documents.js';
@@ -201,6 +202,7 @@ export const createApp = ({ mongoUri, sessionSecret, nodeEnv = 'development', pu
   app.use('/', siteNoticesRouter);
   app.use('/', systemDataRouter);
   app.use('/', systemUsersRouter);
+  app.use('/', systemAssociationsRouter);
   app.use('/', faqsRouter);
   app.use('/associations', messageAttachmentsRouter);
   app.use('/associations', attendancePollsRouter);

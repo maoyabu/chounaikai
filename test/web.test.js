@@ -63,11 +63,13 @@ test('admin view provides association management', async () => {
     stats: { total: 0, active: 0, pending: 0, users: 1 }
   });
   assert.match(html, /管理者メニュー/);
-  assert.match(html, /申請・登録済み町内会/);
+  // 町内会の一覧・承認・削除はシステム管理の「町内会管理」へ移した
+  assert.match(html, /href="\/admin\/associations"/);
+  assert.match(html, /町内会管理/);
   assert.match(html, /class="hamburger-menu"/);
 });
 
-test('admin view exposes cleanup for pending registration and pending association', async () => {
+test('admin view exposes cleanup for pending registration and links pending associations to association management', async () => {
   const id = '507f1f77bcf86cd799439011';
   const html = await renderView(path.join(dirname, '../src/views/admin-dashboard.ejs'), {
     title: '管理者メニュー', csrfToken: 'test-token', notice: null, currentPath: '/admin',
@@ -77,8 +79,9 @@ test('admin view exposes cleanup for pending registration and pending associatio
     inactiveRegistrants: [], stats: { total: 1, active: 0, pending: 1, users: 1 }
   });
   assert.match(html, new RegExp(`/admin/pending-registrations/${id}/delete`));
-  assert.match(html, new RegExp(`/admin/associations/${id}/delete`));
-  assert.doesNotMatch(html, new RegExp(`/admin/associations/${id}/approve`));
+  // 承認待ちの件数を「町内会管理」のカードに表示し、承認・削除はその画面で行う
+  assert.match(html, /承認待ち 1 件/);
+  assert.doesNotMatch(html, new RegExp(`/admin/associations/${id}/(approve|delete)`));
 });
 
 test('hamburger hides admin links from regular users', async () => {

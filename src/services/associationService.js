@@ -84,6 +84,8 @@ export const approveAssociation = async ({ association, actor, requestMeta = {} 
       { $set: { status: 'active', approvedBy: actor._id, approvedAt } }, options(session)
     );
     if (claimed.modifiedCount !== 1) throw Object.assign(new Error('association_not_pending'), { status: 409 });
+    // この呼び出しが承認待ちから切り替えたときだけ、失敗時に元へ戻す（二重送信で先の承認を取り消さない）
+    created.claimed = true;
     const [group] = await Group.create([{ group_name: association.requestedGroupName, createdBy: association.requestedBy, members: [association.requestedBy], invitedUsers: [] }], options(session));
     created.group = group._id;
     await NeighborhoodAssociation.updateOne({ _id: association._id }, { $set: { group: group._id } }, options(session));
@@ -104,7 +106,7 @@ export const approveAssociation = async ({ association, actor, requestMeta = {} 
     if (created.role) await RoleDefinition.deleteOne({ _id: created.role });
     if (created.membership) await AssociationMembership.deleteOne({ _id: created.membership });
     if (created.group) await Group.deleteOne({ _id: created.group, createdBy: association.requestedBy });
-    await NeighborhoodAssociation.updateOne({ _id: association._id, approvedBy: actor._id }, { $set: { status: 'pending' }, $unset: { group: '', approvedBy: '', approvedAt: '' } });
+    if (created.claimed) await NeighborhoodAssociation.updateOne({ _id: association._id, approvedBy: actor._id }, { $set: { status: 'pending' }, $unset: { group: '', approvedBy: '', approvedAt: '' } });
   });
 };
 
