@@ -5,7 +5,7 @@ import { PrivacyAccessLog } from '../models/privacyAccessLog.js';
 export const privacyCategories = Object.freeze({
   registration: '登録・参加申請', residents: '住人・世帯情報', officers: '役員・班長・管理者',
   messages: '連絡・相談・回答状況', finance: '会計の個人情報', equipment: '備品の利用者情報',
-  documents: 'ドキュメント・添付ファイル', audit: '監査ログ'
+  documents: 'ドキュメント・添付ファイル', audit: '監査ログ', accounts: 'ユーザーアカウント（システム管理）'
 });
 export const auditedViews = Object.freeze(Object.fromEntries(Object.entries({
   registration: ['admin-dashboard', 'register', 'check-email', 'email-verified', 'household-application', 'participation-status', 'household-invitation', 'resident-onboarding', 'association-applications'],

@@ -729,26 +729,16 @@ webRouter.post('/notifications/:notificationId/delete', requireLogin, verifyCsrf
 
 webRouter.get('/admin', requireSystemAdmin, async (req, res, next) => {
   try {
-    const [associations, activeCount, pendingCount, userCount, pendingRegistrations, registrations] = await Promise.all([
+    const [associations, activeCount, pendingCount, userCount, pendingRegistrations] = await Promise.all([
       NeighborhoodAssociation.find({}).populate('group', 'group_name').populate('requestedBy', 'displayname username email').sort({ createdAt: -1 }).lean(),
       NeighborhoodAssociation.countDocuments({ status: 'active', deletedAt: { $exists: false } }),
       NeighborhoodAssociation.countDocuments({ status: 'pending', deletedAt: { $exists: false } }),
       mongoose.connection.collection('users').countDocuments({ unsubscribe_date: { $exists: false } }),
-      PendingUserRegistration.find({ expiresAt: { $gt: new Date() } }).select('username email registrationPurpose createdAt expiresAt').sort({ createdAt: -1 }).lean(),
-      ResidentRegistration.find({}).select('user').lean()
+      PendingUserRegistration.find({ expiresAt: { $gt: new Date() } }).select('username email registrationPurpose createdAt expiresAt').sort({ createdAt: -1 }).lean()
     ]);
-    const inactiveUsers = await User.find({ _id: { $in: registrations.map((item) => item.user) }, unsubscribe_date: { $type: 'date' } }).select('username email groups unsubscribe_date').lean();
-    const inactiveUserIds = inactiveUsers.map((user) => user._id);
-    const [linkedMemberships, linkedRoles, linkedApplications] = await Promise.all([
-      AssociationMembership.distinct('user', { user: { $in: inactiveUserIds } }),
-      RoleAssignment.distinct('user', { user: { $in: inactiveUserIds } }),
-      NeighborhoodAssociation.distinct('requestedBy', { requestedBy: { $in: inactiveUserIds } })
-    ]);
-    const linkedIds = new Set([...linkedMemberships, ...linkedRoles, ...linkedApplications].map(String));
-    const inactiveRegistrants = inactiveUsers.map((user) => ({ ...user, canRemove: !user.groups?.length && !linkedIds.has(String(user._id)) }));
     return res.render('admin-dashboard', {
       title: '管理者メニュー',
-      associations, pendingRegistrations, inactiveRegistrants,
+      associations, pendingRegistrations,
       stats: { total: associations.filter((item) => !item.deletedAt).length, active: activeCount, pending: pendingCount, users: userCount }
     });
   } catch (error) {
@@ -765,22 +755,8 @@ webRouter.post('/admin/pending-registrations/:registrationId/delete', requireSys
   } catch (error) { return next(error); }
 });
 
-webRouter.post('/admin/inactive-registrants/:userId/delete', requireSystemAdmin, verifyCsrfToken, async (req, res, next) => {
-  try {
-    if (!mongoose.isValidObjectId(req.params.userId)) return res.redirect('/admin');
-    const user = await User.findOne({ _id: req.params.userId, unsubscribe_date: { $type: 'date' } }).select('groups').lean();
-    if (!user || user.groups?.length) return res.status(409).render('error', { title: '削除できません', message: '共通システムに利用中の所属があるユーザーは削除できません。' });
-    const [membership, role, association, registration] = await Promise.all([
-      AssociationMembership.exists({ user: user._id }), RoleAssignment.exists({ user: user._id }),
-      NeighborhoodAssociation.exists({ requestedBy: user._id }), ResidentRegistration.exists({ user: user._id })
-    ]);
-    if (!registration || membership || role || association) return res.status(409).render('error', { title: '削除できません', message: 'このユーザーに紐づく町内会の記録が残っています。先に対象の申請を確認してください。' });
-    await User.deleteOne({ _id: user._id, unsubscribe_date: { $type: 'date' } });
-    await ResidentRegistration.deleteOne({ user: user._id });
-    req.session.notice = '共通システムで削除済みの孤立ユーザーを整理しました。';
-    return res.redirect('/admin');
-  } catch (error) { return next(error); }
-});
+// 旧「共通システムで削除済みの利用者」はユーザー管理（/admin/users）に統合した
+webRouter.post('/admin/inactive-registrants/:userId/delete', requireSystemAdmin, (_req, res) => res.redirect('/admin/users'));
 
 const hasActiveAssociation = (userId) => AssociationMembership.exists({ user: userId, status: 'active' });
 

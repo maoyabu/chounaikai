@@ -12,6 +12,7 @@
     <article class="stat-card"><span>利用者</span><strong><%= stats.users %></strong><small>有効アカウント</small></article>
   </section>
   <section class="admin-section"><a class="question-home-link" href="/admin/security"><span><strong>サイトの多要素認証設定</strong><small>現在：<%= typeof siteMfaEnabled !== 'undefined' && !siteMfaEnabled ? '使用しない' : '使用する' %> ／ このサイト全体の設定を切り替える</small></span><span class="list-arrow" aria-hidden="true">›</span></a></section>
+  <section class="admin-section"><a class="question-home-link" href="/admin/users"><span><strong>ユーザー管理</strong><small>利用者の一覧・詳細、パスワード再設定メール、強制ログアウト、多要素認証のリセット、管理者権限、削除</small></span><span class="list-arrow" aria-hidden="true">›</span></a></section>
   <section class="admin-section"><a class="question-home-link" href="/admin/data"><span><strong>データ管理</strong><small>町内会のデータのバックアップ・ダウンロード・復元</small></span><span class="list-arrow" aria-hidden="true">›</span></a></section>
   <section class="admin-section"><a class="question-home-link" href="/admin/notices"><span><strong>お知らせ管理</strong><small>すべての画面の上部に表示するお知らせを登録・編集する</small></span><span class="list-arrow" aria-hidden="true">›</span></a></section>
   <section class="admin-section"><a class="question-home-link" href="/admin/privacy-audit"><span><strong>個人情報の閲覧監査ログ</strong><small>閲覧者・日時・町内会・対象・操作を確認する</small></span><span class="list-arrow" aria-hidden="true">›</span></a></section>
@@ -35,15 +36,6 @@
     <% if (typeof pendingRegistrations === 'undefined' || !pendingRegistrations.length) { %><div class="admin-empty"><p>未完了の登録はありません。</p></div><% } else { %>
       <div class="admin-list"><% pendingRegistrations.forEach((registration) => { %>
         <article class="admin-list-item"><span class="list-icon" aria-hidden="true">仮</span><span class="list-main"><strong><%= registration.username %></strong><small><%= registration.email %> ・ <%= registration.registrationPurpose === 'create' ? '町内会作成' : registration.registrationPurpose === 'join' ? '町内会参加' : '招待から登録' %> ・ 期限 <%= registration.expiresAt.toLocaleString('ja-JP') %></small></span><form action="/admin/pending-registrations/<%= registration._id %>/delete" method="post" onsubmit="return confirm('この未完了の会員登録を削除しますか？')"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button-quiet button-small" type="submit">登録を削除</button></form></article>
-      <% }) %></div>
-    <% } %>
-  </section>
-  <section class="admin-section">
-    <div class="section-heading"><div><p class="eyebrow">会員登録</p><h2>共通システムで削除済みの利用者</h2></div></div>
-    <p>このサービスに登録履歴がある利用者のみ表示します。町内会や共通グループの記録が残る利用者は削除できません。</p>
-    <% if (typeof inactiveRegistrants === 'undefined' || !inactiveRegistrants.length) { %><div class="admin-empty"><p>該当する利用者はいません。</p></div><% } else { %>
-      <div class="admin-list"><% inactiveRegistrants.forEach((user) => { %>
-        <article class="admin-list-item"><span class="list-icon" aria-hidden="true">退</span><span class="list-main"><strong><%= user.username %></strong><small><%= user.email %></small></span><% if (user.canRemove) { %><form action="/admin/inactive-registrants/<%= user._id %>/delete" method="post" onsubmit="return confirm('この削除済み利用者の記録を完全に削除しますか？')"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button-quiet button-small" type="submit">記録を削除</button></form><% } else { %><span class="status-badge">関連記録あり</span><% } %></article>
       <% }) %></div>
     <% } %>
   </section>

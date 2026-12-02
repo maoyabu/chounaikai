@@ -7,15 +7,13 @@ import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import { requireSystemAdmin } from '../middleware/auth.js';
 import { provideCsrfToken, verifyCsrfToken } from '../middleware/csrf.js';
-import { passwordFingerprint } from '../services/mfaService.js';
-import { SYSTEM_AUDIT_LOG, RESTORE_CONFIRM_TEXT } from '../services/systemBackupService.js';
+import { RESTORE_CONFIRM_TEXT } from '../services/systemBackupService.js';
+import { SYSTEM_AUDIT_LOG, REAUTH_MS, systemAudit, requireRecentReauth, reauthHandler, reauthState } from '../middleware/systemReauth.js';
 
 // システム管理者メニュー: データ管理（町内会 DB のバックアップ・ダウンロード・復元）
 export const systemDataRouter = express.Router();
 const base = '/admin/data';
-export const REAUTH_MS = 10 * 60 * 1000;
-const REAUTH_MAX_FAILURES = 5;
-const REAUTH_FAILURE_WINDOW_MS = 15 * 60 * 1000;
+export { REAUTH_MS, requireRecentReauth };
 const JOB_TTL_MS = 60 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const uploadDir = path.join(os.tmpdir(), 'chounaikai-restore');
@@ -40,24 +38,7 @@ const startJob = (kind, work) => {
   return job;
 };
 
-const audit = async (req, action, detail = {}) => {
-  try {
-    await mongoose.connection.db.collection(SYSTEM_AUDIT_LOG).insertOne({
-      at: new Date(), action, detail, actor: req.user?._id || null, actorName: req.user?.displayname || req.user?.username || '', ip: req.ip
-    });
-  } catch (error) { console.error('システム管理の監査ログ記録に失敗:', error.message); }
-};
-
-// 危険な操作（ダウンロード・復元）の前の本人確認。パスワード＋（設定済みなら）多要素認証。10 分間有効
-const reauthUntil = req => {
-  const record = req.session?.systemReauth;
-  if (!record || !req.user || record.userId !== String(req.user._id) || record.passwordFingerprint !== passwordFingerprint(req.user)) return null;
-  const until = record.at + REAUTH_MS;
-  return until > Date.now() ? until : null;
-};
-export const requireRecentReauth = (req, res, next) => reauthUntil(req)
-  ? next()
-  : res.status(403).json({ error: '安全のため、もう一度本人確認をしてください。', reauthRequired: true });
+const audit = systemAudit;
 
 // 進捗の確認は、推測できない ID だけで行う（復元でログインが無効になった後も画面が結果を受け取れるように）
 systemDataRouter.get(`${base}/api/jobs/:id`, (req, res) => {
@@ -78,42 +59,18 @@ systemDataRouter.get(`${base}/api/status`, async (req, res, next) => {
       mongoose.connection.db.collection(SYSTEM_AUDIT_LOG).find({}).sort({ at: -1 }).limit(20).toArray()
     ]);
     const running = runningJob();
-    const enrollment = await req.app.locals.mfaService.getEnrollmentState?.(req.user);
+    const reauth = await reauthState(req);
     res.json({
       latest: latest && { fileId: String(latest.fileId), filename: latest.filename, size: latest.size, createdAt: latest.createdAt, trigger: latest.trigger },
       history: history.map(entry => ({ filename: entry.filename || null, createdAt: entry.createdAt, trigger: entry.trigger, status: entry.status, size: entry.size ?? null, error: entry.error || null })),
       audit: logs.map(entry => ({ at: entry.at, action: entry.action, actorName: entry.actorName, detail: entry.detail })),
       running: running ? jobView(running) : null,
-      reauthUntil: reauthUntil(req),
-      mfaEnrolled: Boolean(enrollment?.credential?.enabledAt)
+      ...reauth
     });
   } catch (error) { next(error); }
 });
 
-systemDataRouter.post(`${base}/api/reauth`, verifyCsrfToken, async (req, res, next) => {
-  try {
-    const failures = req.session.systemReauthFailures;
-    if (failures && Date.now() - failures.since < REAUTH_FAILURE_WINDOW_MS && failures.count >= REAUTH_MAX_FAILURES) {
-      return res.status(429).json({ error: '本人確認に続けて失敗したため、15 分ほど時間をおいてからお試しください。' });
-    }
-    const mfa = req.app.locals.mfaService;
-    try {
-      await mfa.checkPassword(req.user, req.body.password);
-      const enrollment = await mfa.getEnrollmentState?.(req.user);
-      if (enrollment?.credential?.enabledAt) await mfa.prove(req.user, { code: req.body.code, recoveryCode: req.body.recoveryCode });
-    } catch (error) {
-      if (error.status !== 400) throw error;
-      const current = failures && Date.now() - failures.since < REAUTH_FAILURE_WINDOW_MS ? failures : { count: 0, since: Date.now() };
-      req.session.systemReauthFailures = { ...current, count: current.count + 1 };
-      await audit(req, 'reauth_failed');
-      return res.status(400).json({ error: error.message });
-    }
-    delete req.session.systemReauthFailures;
-    req.session.systemReauth = { userId: String(req.user._id), passwordFingerprint: passwordFingerprint(req.user), at: Date.now() };
-    await audit(req, 'reauth_succeeded');
-    return res.json({ reauthUntil: reauthUntil(req) });
-  } catch (error) { next(error); }
-});
+systemDataRouter.post(`${base}/api/reauth`, verifyCsrfToken, reauthHandler);
 
 systemDataRouter.post(`${base}/api/backups`, verifyCsrfToken, async (req, res) => {
   if (runningJob()) return res.status(409).json({ error: 'バックアップまたは復元が実行中です。終わってからもう一度お試しください。' });

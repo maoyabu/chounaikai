@@ -11,7 +11,7 @@ const schema = new mongoose.Schema({
 
 const eventSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-  action: { type: String, required: true, enum: ['enrolled', 'verified', 'recovery_used', 'authenticator_changed', 'recovery_regenerated', 'verification_failed'] }
+  action: { type: String, required: true, enum: ['enrolled', 'verified', 'recovery_used', 'authenticator_changed', 'recovery_regenerated', 'verification_failed', 'reset_by_admin'] }
 }, { timestamps: { createdAt: true, updatedAt: false }, collection: 'chounaikai_mfa_events' });
 
 export const MfaCredential = mongoose.model('MfaCredential', schema);
