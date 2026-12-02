@@ -11,22 +11,29 @@
     <article class="stat-card"><span>承認待ち</span><strong><%= stats.pending %></strong><small>申請</small></article>
     <article class="stat-card"><span>利用者</span><strong><%= stats.users %></strong><small>有効アカウント</small></article>
   </section>
-  <section class="admin-section"><a class="question-home-link" href="/admin/security"><span><strong>サイトの多要素認証設定</strong><small>現在：<%= typeof siteMfaEnabled !== 'undefined' && !siteMfaEnabled ? '使用しない' : '使用する' %> ／ このサイト全体の設定を切り替える</small></span><span class="list-arrow" aria-hidden="true">›</span></a></section>
-  <section class="admin-section"><a class="question-home-link" href="/admin/associations"><span><strong>町内会管理<% if (stats.pending) { %>（承認待ち <%= stats.pending %> 件）<% } %></strong><small>町内会の一覧・詳細、申請の承認、表示・非表示、削除</small></span><span class="list-arrow" aria-hidden="true">›</span></a></section>
-  <section class="admin-section"><a class="question-home-link" href="/admin/users"><span><strong>ユーザー管理</strong><small>利用者の一覧・詳細、パスワード再設定メール、強制ログアウト、多要素認証のリセット、管理者権限、削除</small></span><span class="list-arrow" aria-hidden="true">›</span></a></section>
-  <section class="admin-section"><a class="question-home-link" href="/admin/data"><span><strong>データ管理</strong><small>町内会のデータのバックアップ・ダウンロード・復元</small></span><span class="list-arrow" aria-hidden="true">›</span></a></section>
-  <section class="admin-section"><a class="question-home-link" href="/admin/notices"><span><strong>お知らせ管理</strong><small>すべての画面の上部に表示するお知らせを登録・編集する</small></span><span class="list-arrow" aria-hidden="true">›</span></a></section>
-  <section class="admin-section"><a class="question-home-link" href="/admin/privacy-audit"><span><strong>個人情報の閲覧監査ログ</strong><small>閲覧者・日時・町内会・対象・操作を確認する</small></span><span class="list-arrow" aria-hidden="true">›</span></a></section>
-  <section class="admin-section communication-theme"><a class="question-home-link" href="/admin/system-contacts"><span><strong>町内会役員からシステム管理者への連絡</strong><small>各町内会からの要望・相談を確認し、返信する</small></span><span class="list-arrow" aria-hidden="true">›</span></a></section>
-  <section class="admin-section"><a class="question-home-link" href="/admin/faqs"><span><strong>Q&Aの管理</strong><small>すべての町内会に表示する共通Q&Aを管理する</small></span><span class="list-arrow" aria-hidden="true">›</span></a></section>
-  <section class="admin-section">
-    <div class="section-heading"><div><p class="eyebrow">会員登録</p><h2>メール確認前の登録</h2></div></div>
-    <p>ここにある登録は共通システムのユーザー一覧には表示されません。削除すると同じユーザー名とメールアドレスで登録し直せます。</p>
-    <% if (typeof pendingRegistrations === 'undefined' || !pendingRegistrations.length) { %><div class="admin-empty"><p>未完了の登録はありません。</p></div><% } else { %>
-      <div class="admin-list"><% pendingRegistrations.forEach((registration) => { %>
-        <article class="admin-list-item"><span class="list-icon" aria-hidden="true">仮</span><span class="list-main"><strong><%= registration.username %></strong><small><%= registration.email %> ・ <%= registration.registrationPurpose === 'create' ? '町内会作成' : registration.registrationPurpose === 'join' ? '町内会参加' : '招待から登録' %> ・ 期限 <%= registration.expiresAt.toLocaleString('ja-JP') %></small></span><form action="/admin/pending-registrations/<%= registration._id %>/delete" method="post" onsubmit="return confirm('この未完了の会員登録を削除しますか？')"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button-quiet button-small" type="submit">登録を削除</button></form></article>
-      <% }) %></div>
-    <% } %>
-  </section>
+  <link rel="stylesheet" href="/assets/admin-dashboard.css?v=<%= assetVersion %>">
+  <div class="admin-columns">
+    <section class="admin-section communication-theme admin-contacts" aria-labelledby="admin-contacts-title">
+      <div class="section-heading"><div><p class="eyebrow">連絡</p><h2 id="admin-contacts-title">町内会役員からシステム管理者への連絡</h2></div><% if (openContacts) { %><span class="status-badge status-pending">対応中 <%= openContacts %> 件</span><% } %></div>
+      <% if (!recentContacts.length) { %><div class="admin-empty"><p>まだ連絡はありません。</p></div><% } else { %>
+        <div class="question-home-list"><% recentContacts.forEach(item => { %><a class="question-home-link<%= item.unread ? ' is-unread' : '' %>" href="/admin/system-contacts/<%= item.id %>"><span><strong><% if (item.unread) { %><span class="admin-unread-dot" aria-label="未読"></span><% } %><%= item.title %></strong><small><%= item.association %> ・ 緊急度 <%= '★'.repeat(item.urgency) %> ・ <%= item.status === 'resolved' ? '解決済み' : '対応中' %> ・ <%= new Date(item.updatedAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) %></small></span><span class="list-arrow" aria-hidden="true">›</span></a><% }) %></div>
+      <% } %>
+      <p class="admin-contacts-more"><a class="button button-quiet" href="/admin/system-contacts">すべての連絡を見る</a></p>
+    </section>
+    <nav class="admin-menu" aria-label="管理メニュー">
+      <div class="admin-section admin-menu-group">
+        <a class="question-home-link" href="/admin/faqs"><span><strong>Q&amp;A管理</strong><small>すべての町内会に表示する共通Q&amp;Aを管理する</small></span><span class="list-arrow" aria-hidden="true">›</span></a>
+        <a class="question-home-link" href="/admin/notices"><span><strong>お知らせ管理</strong><small>すべての画面の上部に表示するお知らせを登録・編集する</small></span><span class="list-arrow" aria-hidden="true">›</span></a>
+        <a class="question-home-link" href="/admin/data"><span><strong>データ管理</strong><small>町内会のデータのバックアップ・ダウンロード・復元</small></span><span class="list-arrow" aria-hidden="true">›</span></a>
+        <a class="question-home-link" href="/admin/associations"><span><strong>町内会管理<% if (stats.pending) { %>（承認待ち <%= stats.pending %> 件）<% } %></strong><small>町内会の一覧・詳細、申請の承認、表示・非表示、削除</small></span><span class="list-arrow" aria-hidden="true">›</span></a>
+        <a class="question-home-link" href="/admin/users"><span><strong>ユーザー管理</strong><small>利用者の一覧・詳細、パスワード再設定、強制ログアウト、管理者権限など</small></span><span class="list-arrow" aria-hidden="true">›</span></a>
+      </div>
+      <div class="admin-section admin-menu-group admin-menu-security">
+        <p class="eyebrow">セキュリティ</p>
+        <a class="question-home-link" href="/admin/security"><span><strong>サイトの多要素認証設定</strong><small>現在：<%= typeof siteMfaEnabled !== 'undefined' && !siteMfaEnabled ? '使用しない' : '使用する' %> ／ このサイト全体の設定を切り替える</small></span><span class="list-arrow" aria-hidden="true">›</span></a>
+        <a class="question-home-link" href="/admin/privacy-audit"><span><strong>個人情報の閲覧監査ログ</strong><small>閲覧者・日時・町内会・対象・操作を確認する</small></span><span class="list-arrow" aria-hidden="true">›</span></a>
+      </div>
+    </nav>
+  </div>
 </main>
 <%- include('partials/foot') %>

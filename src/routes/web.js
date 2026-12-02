@@ -27,7 +27,7 @@ import { DistrictGroup, Household, HouseholdMember } from '../models/organizatio
 import { AnnualOfficer } from '../models/annualOfficer.js';
 import { User } from '../models/user.js';
 import { ResidentRegistration } from '../models/residentRegistration.js';
-import { PendingUserRegistration } from '../models/pendingUserRegistration.js';
+import { SystemContact } from '../models/systemContact.js';
 import { visibleEvents, calendarWindow } from '../services/associationEventService.js';
 import { loadAssociationPageData } from '../services/associationPublicPageService.js';
 import { loadHouseholdInvitation, acceptHouseholdInvitation, countPendingLeaderApplications } from '../services/householdParticipationService.js';
@@ -729,31 +729,32 @@ webRouter.post('/notifications/:notificationId/delete', requireLogin, verifyCsrf
 
 webRouter.get('/admin', requireSystemAdmin, async (req, res, next) => {
   try {
-    const [associations, activeCount, pendingCount, userCount, pendingRegistrations] = await Promise.all([
-      NeighborhoodAssociation.find({}).populate('group', 'group_name').populate('requestedBy', 'displayname username email').sort({ createdAt: -1 }).lean(),
+    const [totalCount, activeCount, pendingCount, userCount, openContacts, contacts] = await Promise.all([
+      NeighborhoodAssociation.countDocuments({ deletedAt: { $exists: false } }),
       NeighborhoodAssociation.countDocuments({ status: 'active', deletedAt: { $exists: false } }),
       NeighborhoodAssociation.countDocuments({ status: 'pending', deletedAt: { $exists: false } }),
       mongoose.connection.collection('users').countDocuments({ unsubscribe_date: { $exists: false } }),
-      PendingUserRegistration.find({ expiresAt: { $gt: new Date() } }).select('username email registrationPurpose createdAt expiresAt').sort({ createdAt: -1 }).lean()
+      SystemContact.countDocuments({ status: 'open' }),
+      SystemContact.find({}).select('association title urgency status systemReadAt updatedAt messages.kind messages.createdAt').populate('association', 'name').sort({ updatedAt: -1 }).limit(6).lean()
     ]);
+    // 町内会からの最新の書き込みを、システム管理者がまだ開いていないものを「未読」とする
+    const recentContacts = contacts.map(item => {
+      const lastFromAssociation = [...(item.messages || [])].reverse().find(message => message.kind === 'association');
+      return { id: String(item._id), title: item.title, association: item.association?.name || '町内会', urgency: item.urgency, status: item.status, updatedAt: item.updatedAt,
+        unread: Boolean(lastFromAssociation && (!item.systemReadAt || item.systemReadAt < lastFromAssociation.createdAt)) };
+    });
     return res.render('admin-dashboard', {
       title: '管理者メニュー',
-      associations, pendingRegistrations,
-      stats: { total: associations.filter((item) => !item.deletedAt).length, active: activeCount, pending: pendingCount, users: userCount }
+      recentContacts, openContacts,
+      stats: { total: totalCount, active: activeCount, pending: pendingCount, users: userCount }
     });
   } catch (error) {
     return next(error);
   }
 });
 
-webRouter.post('/admin/pending-registrations/:registrationId/delete', requireSystemAdmin, verifyCsrfToken, async (req, res, next) => {
-  try {
-    if (!mongoose.isValidObjectId(req.params.registrationId)) return res.redirect('/admin');
-    const result = await PendingUserRegistration.deleteOne({ _id: req.params.registrationId });
-    req.session.notice = result.deletedCount ? '未完了の会員登録を削除しました。' : '対象の登録はすでにありません。';
-    return res.redirect('/admin');
-  } catch (error) { return next(error); }
-});
+// 旧「メール確認前の登録」の削除。確認前の登録は24時間で自動的に消えるため、画面から外した
+webRouter.post('/admin/pending-registrations/:registrationId/delete', requireSystemAdmin, (_req, res) => res.redirect('/admin'));
 
 // 旧「共通システムで削除済みの利用者」はユーザー管理（/admin/users）に統合した
 webRouter.post('/admin/inactive-registrants/:userId/delete', requireSystemAdmin, (_req, res) => res.redirect('/admin/users'));

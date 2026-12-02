@@ -1,0 +1,12 @@
+/* システム管理者メニュー: 左に連絡（6）、右にメニュー（4） */
+.admin-columns { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 4fr); gap: 20px; align-items: start; margin-top: 20px; }
+.admin-columns > .admin-section, .admin-columns .admin-menu-group { margin: 0; }
+.admin-menu { display: flex; flex-direction: column; gap: 16px; }
+.admin-menu-group { display: flex; flex-direction: column; gap: 8px; }
+.admin-menu-security .eyebrow { margin: 0 0 2px; }
+.admin-contacts .section-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.admin-contacts .question-home-list { display: flex; flex-direction: column; gap: 8px; }
+.admin-contacts .question-home-link.is-unread strong { font-weight: 800; }
+.admin-unread-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #d94b4b; margin-right: 6px; vertical-align: middle; }
+.admin-contacts-more { margin: 12px 0 0; text-align: right; }
+@media (max-width: 860px) { .admin-columns { grid-template-columns: 1fr; } }

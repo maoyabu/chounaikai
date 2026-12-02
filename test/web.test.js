@@ -52,34 +52,38 @@ test('public association list offers both creation application paths', async () 
   assert.match(html, /会員登録して申請/);
 });
 
-test('admin view provides association management', async () => {
+test('admin view: contacts on the left (6) and the menu on the right (4) in the requested order', async () => {
   const html = await renderView(path.join(dirname, '../src/views/admin-dashboard.ejs'), {
-    title: '管理者メニュー',
-    csrfToken: 'test-token',
-    notice: null,
-    currentPath: '/admin',
+    title: '管理者メニュー', csrfToken: 'test-token', notice: null, currentPath: '/admin',
     currentUser: { username: 'admin', email: 'admin@example.test', isAdmin: true },
-    associations: [], prefectures: [], filters: {}, citiesByPrefecture: {},
+    recentContacts: [], openContacts: 0,
     stats: { total: 0, active: 0, pending: 0, users: 1 }
   });
   assert.match(html, /管理者メニュー/);
-  // 町内会の一覧・承認・削除はシステム管理の「町内会管理」へ移した
-  assert.match(html, /href="\/admin\/associations"/);
-  assert.match(html, /町内会管理/);
   assert.match(html, /class="hamburger-menu"/);
+  assert.match(html, /class="admin-columns"/);
+  assert.match(html, /まだ連絡はありません/);
+  const contacts = html.indexOf('町内会役員からシステム管理者への連絡'), menu = html.indexOf('class="admin-menu"');
+  assert.ok(contacts > 0 && menu > contacts, 'contacts come first (left column)');
+  const order = ['/admin/faqs', '/admin/notices', '/admin/data', '/admin/associations', '/admin/users', '/admin/security', '/admin/privacy-audit'].map(href => html.indexOf(`href="${href}"`));
+  assert.ok(order.every(index => index > menu), order.join(','));
+  assert.deepEqual([...order].sort((x, y) => x - y), order, 'menu order');
+  // メール確認前の登録（24時間で自動削除）は表示しない
+  assert.doesNotMatch(html, /メール確認前の登録|pending-registrations/);
 });
 
-test('admin view exposes cleanup for pending registration and links pending associations to association management', async () => {
+test('admin view shows recent contacts with unread marks and the pending association count', async () => {
   const id = '507f1f77bcf86cd799439011';
   const html = await renderView(path.join(dirname, '../src/views/admin-dashboard.ejs'), {
     title: '管理者メニュー', csrfToken: 'test-token', notice: null, currentPath: '/admin',
     currentUser: { username: 'admin', email: 'admin@example.test', isAdmin: true },
-    associations: [{ _id: id, name: '試験町内会', status: 'pending', requestedBy: null }],
-    pendingRegistrations: [{ _id: id, username: 'unfinished', email: 'unfinished@example.test', registrationPurpose: 'create', expiresAt: new Date() }],
-    inactiveRegistrants: [], stats: { total: 1, active: 0, pending: 1, users: 1 }
+    recentContacts: [{ id, title: '名簿の出力について', association: '試験町内会', urgency: 3, status: 'open', updatedAt: new Date(), unread: true }],
+    openContacts: 1, stats: { total: 1, active: 0, pending: 1, users: 1 }
   });
-  assert.match(html, new RegExp(`/admin/pending-registrations/${id}/delete`));
-  // 承認待ちの件数を「町内会管理」のカードに表示し、承認・削除はその画面で行う
+  assert.match(html, new RegExp(`href="/admin/system-contacts/${id}"`));
+  assert.match(html, /名簿の出力について/);
+  assert.match(html, /admin-unread-dot/);
+  assert.match(html, /対応中 1 件/);
   assert.match(html, /承認待ち 1 件/);
   assert.doesNotMatch(html, new RegExp(`/admin/associations/${id}/(approve|delete)`));
 });
