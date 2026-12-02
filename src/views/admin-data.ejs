@@ -1,0 +1,63 @@
+<%- include('partials/head') %>
+<%- include('partials/header') %>
+<main class="page-shell page-narrow">
+  <a class="back-link" href="/admin">← 管理者メニューへ戻る</a>
+  <section class="page-heading"><div><p class="eyebrow">システム管理</p><h1>データ管理</h1><p>町内会のデータ（会員・世帯・役員・会計・行事など）のバックアップと復元を行います。</p></div></section>
+  <link rel="stylesheet" href="/assets/admin-data.css?v=<%= assetVersion %>">
+  <div id="data-admin" data-csrf="<%= csrfToken %>" data-confirm="<%= confirmText %>">
+
+    <section class="content-card">
+      <h2>バックアップ</h2>
+      <p>自動バックアップは毎日 3:00（日本時間）以降に 1 回作成されます。サーバー（データベース内）には最新の 1 件だけを保存します。</p>
+      <div class="da-latest" data-latest><p class="help-text">読み込み中...</p></div>
+      <div class="form-actions"><button type="button" class="button button-primary" data-action="backup">今すぐバックアップを作成</button></div>
+      <p class="da-status" role="status" data-backup-status></p>
+      <p class="help-text">ダウンロードしたファイルには個人情報（住所・電話番号は暗号化されたまま）が含まれます。外付けディスクなど、他の人が触れない場所に保管してください。</p>
+    </section>
+
+    <section class="content-card da-restore">
+      <h2>バックアップから復元</h2>
+      <p><strong>現在の町内会のデータは、すべてバックアップの内容に置き換わります。</strong></p>
+      <ul class="da-notes">
+        <li>復元の前に、今のデータを自動でバックアップします（元に戻したいときはそのファイルで復元できます）。</li>
+        <li>復元すると、全員がログアウトされます（実行した管理者もログインし直します）。</li>
+        <li>バックアップを取った環境と同じ暗号鍵が必要です。読めないデータがあるときは、何も変更せずに中止します。</li>
+        <li>家計簿・メニューのバックアップや、DB 分離前のファイルは復元できません。</li>
+      </ul>
+      <form class="form-stack" data-restore-form>
+        <label>バックアップの ZIP ファイル<input type="file" name="backup" accept=".zip,application/zip" required></label>
+        <label>確認のため「<%= confirmText %>」と入力<input name="confirm" autocomplete="off" required></label>
+        <div class="form-actions"><button type="submit" class="button button-danger-outline">復元を実行</button></div>
+      </form>
+      <p class="da-status" role="status" data-restore-status></p>
+    </section>
+
+    <section class="content-card">
+      <h2>バックアップの履歴</h2>
+      <div data-history><p class="help-text">読み込み中...</p></div>
+    </section>
+
+    <section class="content-card">
+      <h2>操作の記録</h2>
+      <p class="help-text">データ管理での本人確認・バックアップ・ダウンロード・復元の記録です（最新 20 件）。</p>
+      <div data-audit><p class="help-text">読み込み中...</p></div>
+    </section>
+
+    <dialog class="officer-dialog da-dialog" data-reauth-dialog>
+      <form class="form-stack" data-reauth-form>
+        <div class="dialog-heading"><div><p class="eyebrow">安全のための確認</p><h2>本人確認</h2></div></div>
+        <p>ダウンロード・復元の前に、パスワード<span data-mfa-only>と認証アプリのコード</span>を入力してください。確認後 10 分間は再入力が不要です。</p>
+        <label>現在のパスワード<input type="password" name="password" autocomplete="current-password" required></label>
+        <div data-mfa-only>
+          <label>認証アプリの6桁コード<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></label>
+          <label>または未使用の復旧コード<input name="recoveryCode" autocomplete="off"></label>
+          <p class="help-text">どちらか一方を入力してください。</p>
+        </div>
+        <p class="da-error" role="alert" data-reauth-error></p>
+        <div class="form-actions"><button type="button" class="button button-quiet" data-action="reauth-cancel">キャンセル</button><button type="submit" class="button button-primary">確認する</button></div>
+      </form>
+    </dialog>
+  </div>
+  <script src="/assets/admin-data.js?v=<%= assetVersion %>" defer></script>
+</main>
+<%- include('partials/foot') %>

@@ -19,6 +19,7 @@
   "dependencies": {
     "@simplewebauthn/browser": "^14.0.0",
     "@simplewebauthn/server": "^14.0.3",
+    "archiver": "^7.0.1",
     "cloudinary": "^2.11.0",
     "connect-mongo": "^5.1.0",
     "dotenv": "^17.2.3",
@@ -42,6 +43,7 @@
     "qrcode": "^1.5.4",
     "sanitize-html": "^2.18.1",
     "socks": "^2.8.10",
+    "unzipper": "^0.12.5",
     "web-push": "^3.6.7"
   },
   "overrides": {

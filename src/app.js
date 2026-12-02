@@ -50,6 +50,8 @@ import { createAuthRateLimiter, createMemoryRateStore, createMongoRateStore } fr
 import { mongoSecurityOptions } from './config/security.js';
 import { systemContactsRouter } from './routes/systemContacts.js';
 import { siteNoticesRouter } from './routes/siteNotices.js';
+import { systemDataRouter } from './routes/systemData.js';
+import { createSystemBackupService, createKeyCheckers } from './services/systemBackupService.js';
 import { siteNoticeStore, siteNoticeLocals } from './services/siteNoticeService.js';
 import { documentsRouter } from './routes/documents.js';
 import { equipmentRouter } from './routes/equipment.js';
@@ -80,7 +82,7 @@ import { notificationsRouter } from './routes/notifications.js';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export const createApp = ({ mongoUri, sessionSecret, nodeEnv = 'development', publicBaseUrl = process.env.PUBLIC_BASE_URL, trustProxy = nodeEnv === 'production' ? 1 : false, mongoOptions = {}, rateLimitStore, mfaService, mfaKey = process.env.MFA_ENCRYPTION_KEY, privacyAuditWriter, siteSecurityService, lineLoginService, passkeyService }) => {
+export const createApp = ({ mongoUri, sessionSecret, nodeEnv = 'development', publicBaseUrl = process.env.PUBLIC_BASE_URL, trustProxy = nodeEnv === 'production' ? 1 : false, mongoOptions = {}, rateLimitStore, mfaService, mfaKey = process.env.MFA_ENCRYPTION_KEY, privacyAuditWriter, siteSecurityService, lineLoginService, passkeyService, systemBackupService }) => {
   const app = express();
   app.disable('x-powered-by');
   app.locals.publicBaseUrl = publicBaseUrl;
@@ -91,6 +93,11 @@ export const createApp = ({ mongoUri, sessionSecret, nodeEnv = 'development', pu
   app.locals.lineLoginEnabled = lineService.enabled;
   const passkeys = passkeyService || createPasskeyService({ config: passkeyConfig({ publicBaseUrl, nodeEnv }) });
   app.locals.passkeyEnabled = passkeys.enabled;
+  // システム管理「データ管理」。復元前に、この環境の暗号鍵でバックアップ内の暗号文を読めるか確かめる
+  app.locals.systemBackupService = systemBackupService || createSystemBackupService({
+    keyCheckers: () => createKeyCheckers({ mfaKey: mfaEncryptionKey(mfaKey, sessionSecret, nodeEnv) }),
+    afterRestore: async () => siteNoticeStore.invalidate()
+  });
   app.locals.mfaService = applySiteMfaPolicy(mfaService || createMfaService({ key: mfaEncryptionKey(mfaKey, sessionSecret, nodeEnv) }), app.locals.siteSecurityService);
   // Change the asset URL whenever the server starts (or when a release version
   // is provided) so browsers do not keep using stale CSS/JS assets.
@@ -191,6 +198,7 @@ export const createApp = ({ mongoUri, sessionSecret, nodeEnv = 'development', pu
   app.use('/', siteSecurityRouter);
   app.use('/', systemContactsRouter);
   app.use('/', siteNoticesRouter);
+  app.use('/', systemDataRouter);
   app.use('/', faqsRouter);
   app.use('/associations', messageAttachmentsRouter);
   app.use('/associations', attendancePollsRouter);

@@ -1,0 +1,20 @@
+/* システム管理: データ管理 */
+#data-admin .content-card { margin-bottom: 18px; }
+#data-admin .da-latest { border: 1px solid #e1e5ea; border-radius: 8px; padding: 12px 14px; margin: 12px 0; background: #f8f9fb; }
+#data-admin .da-latest strong { display: block; overflow-wrap: anywhere; }
+#data-admin .da-latest small { color: #697586; }
+#data-admin .da-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+#data-admin .da-status { min-height: 1.4em; margin: 8px 0 0; color: #0d6b44; overflow-wrap: anywhere; }
+#data-admin .da-status.is-error { color: #b42318; }
+#data-admin .da-restore { border-color: #f0d6d6; background: #fffafa; }
+#data-admin .da-notes { margin: 8px 0 14px; padding-left: 1.2em; color: #44505c; }
+#data-admin .da-notes li { margin: 4px 0; }
+#data-admin .da-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+#data-admin .da-table th { text-align: left; color: #84909d; font-weight: 600; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid #e1e5ea; }
+#data-admin .da-table td { padding: 8px; border-bottom: 1px solid #edf0f3; vertical-align: top; overflow-wrap: anywhere; }
+#data-admin .da-table-wrap { overflow-x: auto; }
+#data-admin .da-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid #c8dbf3; background: #eaf1fb; color: #1d4f91; white-space: nowrap; }
+#data-admin .da-badge.is-failed { border-color: #f3c8c8; background: #fdeeee; color: #b42318; }
+#data-admin .da-error { min-height: 1.2em; color: #b42318; margin: 0; }
+#data-admin .da-dialog { width: min(480px, calc(100vw - 32px)); }
+#data-admin [hidden] { display: none !important; }

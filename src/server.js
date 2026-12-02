@@ -7,6 +7,7 @@ import { createApp } from './app.js';
 import { deleteExpiredAnnouncementAttachments } from './services/announcementAttachmentService.js';
 import { AnnualOfficer } from './models/annualOfficer.js';
 import { dispatchPendingNotifications } from './services/notificationService.js';
+import { startDailyBackupScheduler } from './services/systemBackupService.js';
 
 const config = loadConfig();
 mongoose.connection.on('error', error => console.error('MongoDB connection error:', error.message));
@@ -53,4 +54,7 @@ try {
   console.error('Web server will stay available; database-backed pages will retry when MongoDB is restored.');
 }
 const app = createApp(config);
+// 町内会 DB の自動バックアップ（毎日 3:00 以降に 1 回）。メンテナンス中などは CHOUNAIKAI_AUTO_BACKUP=off で止められる
+if (process.env.CHOUNAIKAI_AUTO_BACKUP === 'off') console.log('町内会の自動バックアップは停止中です（CHOUNAIKAI_AUTO_BACKUP=off）');
+else if (mongoose.connection.readyState === 1) startDailyBackupScheduler({ service: app.locals.systemBackupService });
 app.listen(config.port, () => console.log(`chounaikai listening on port ${config.port}`));
