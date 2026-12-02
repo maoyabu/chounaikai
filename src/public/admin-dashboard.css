@@ -2,11 +2,26 @@
 .admin-columns { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 4fr); gap: 20px; align-items: start; margin-top: 20px; }
 .admin-columns > .admin-section, .admin-columns .admin-menu-group { margin: 0; }
 .admin-menu { display: flex; flex-direction: column; gap: 16px; }
-.admin-menu-group { display: flex; flex-direction: column; gap: 8px; }
-.admin-menu-security .eyebrow { margin: 0 0 2px; }
+.admin-menu-group { display: flex; flex-direction: column; gap: 0; }
+/* カード自体に内側の余白が無いので、見出しやボタンには見出し（.section-heading）と同じ 1.4rem を付ける */
+.admin-menu-security .eyebrow { margin: 0; padding: 1.1rem 1.4rem .6rem; border-bottom: 1px solid var(--line, #e1e5ea); }
 .admin-contacts .section-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.admin-contacts .question-home-list { display: flex; flex-direction: column; gap: 8px; }
+.admin-contacts .question-home-list { display: flex; flex-direction: column; gap: 0; }
 .admin-contacts .question-home-link.is-unread strong { font-weight: 800; }
 .admin-unread-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #d94b4b; margin-right: 6px; vertical-align: middle; }
-.admin-contacts-more { margin: 12px 0 0; text-align: right; }
+.admin-contacts-more { margin: 0; padding: 1rem 1.4rem 1.4rem; text-align: right; }
+/* 各タイトルのアイコン（ページ見出しの .title-icon と同じ色・線の太さで小さく） */
+.admin-columns .question-home-link { display: flex; align-items: center; gap: .85rem; }
+.admin-columns .question-home-link > span:not(.admin-item-icon):not(.list-arrow) { flex: 1; min-width: 0; }
+.admin-item-icon { width: 2rem; height: 2rem; flex: 0 0 2rem; display: inline-grid; place-items: center; color: var(--green, #2f6b4f); background: var(--green-pale, #e8f2ec); border-radius: .6rem; }
+.admin-item-icon svg, .admin-eyebrow-icon svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.admin-title-with-icon { display: flex; align-items: center; gap: .6rem; }
+.admin-contacts .admin-item-icon { width: 2.2rem; height: 2.2rem; flex-basis: 2.2rem; }
+.admin-eyebrow-icon { display: inline-grid; place-items: center; }
+.admin-eyebrow-icon svg { width: .95rem; height: .95rem; }
+.admin-contacts .question-home-list .question-home-link { gap: .5rem; }
+/* 上部の集計カードのアイコン */
+.admin-stat-label { display: flex; align-items: center; gap: .5rem; }
+.admin-stat-icon { width: 1.75rem; height: 1.75rem; flex: 0 0 1.75rem; display: inline-grid; place-items: center; color: var(--green, #176b4d); background: var(--green-pale, #e5f2eb); border-radius: .5rem; }
+.admin-stat-icon svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 860px) { .admin-columns { grid-template-columns: 1fr; } }
