@@ -1,4 +1,6 @@
 import { parseDistrictMapUrl } from '../lib/districtMap.js';
+import { dueDateEnd, feeEntryForYear, formatDueDate, parseAnnualFee, parseDueDate } from '../lib/associationFee.js';
+import { currentFeeYear, notifyCollectionStarted } from '../services/feeCollectionService.js';
 import { handleLocationLink } from './locationLinks.js';
 import { loadMemberTags } from '../services/memberTagService.js';
 import { parseHazardMapUrl } from '../lib/hazardMap.js';
@@ -316,14 +318,12 @@ managementRouter.post('/:associationId/manage/members/:userId/manager', requireP
 managementRouter.post('/:associationId/manage/name', requirePermission('association.manage'), acceptSymbolImage, verifyCsrfToken, async (req, res, next) => {
   try {
     const name = String(req.body.name || '').trim(); if (!name) throw fail('町内会名を入力してください。');
-    const annualAssociationFee = Number(req.body.annualAssociationFee || 0);
-    if (!Number.isInteger(annualAssociationFee) || annualAssociationFee < 0) throw fail('町内会費は0以上の整数で入力してください。');
     const districtMapUrl = parseDistrictMapUrl(req.body.districtMapUrl);
     const hazardMapUrl = parseHazardMapUrl(req.body.hazardMapUrl);
     const association = await NeighborhoodAssociation.findById(req.params.associationId); if (!association) throw fail('町内会を確認できません。', 404);
     association.districtMapUrl = districtMapUrl;
     association.hazardMapUrl = hazardMapUrl;
-    const before = { name: association.name, annualAssociationFee: association.annualAssociationFee }; association.name = name; association.annualAssociationFee = annualAssociationFee;
+    const before = { name: association.name }; association.name = name;
     association.address = { postalCode: String(req.body.postalCode || '').replace(/[^0-9]/g, ''), prefecture: String(req.body.prefecture || '').trim(), city: String(req.body.city || '').trim(), street: String(req.body.street || '').trim() };
     association.serviceArea = String(req.body.serviceArea || '').trim(); association.introduction = String(req.body.introduction || '').trim();
     association.contact = { name: String(req.body.contactName || '').trim(), email: String(req.body.contactEmail || '').trim(), phone: String(req.body.contactPhone || '').trim() };
@@ -508,6 +508,58 @@ managementRouter.post('/:associationId/manage/roles/:roleId/delete', requirePerm
     if (role.name === '町内会管理者' || await RoleAssignment.exists({ association: req.params.associationId, role: role._id }) || await AnnualOfficer.exists({ association: req.params.associationId, role: role._id })) throw fail('管理者役職または使用中の役職は削除できません。', 409);
     await role.deleteOne(); await audit({ association: req.params.associationId, actor: req.user._id, action: 'role.deleted', targetType: 'RoleDefinition', targetId: role._id, before: { name: role.name }, req });
     req.session.notice = '役職を削除しました。'; return redirectBasicSettings(res, req.params.associationId);
+  } catch (error) { return next(error); }
+});
+
+// 町内会費（年額）と納付期限は年度ごとに設定する。オンライン決済の金額にも使う
+managementRouter.post('/:associationId/manage/annual/fee', requirePermission('association.manage'), verifyCsrfToken, async (req, res, next) => {
+  try {
+    const fiscalYear = Number(req.body.fiscalYear);
+    if (!Number.isInteger(fiscalYear) || fiscalYear < 2000 || fiscalYear > 2200) throw fail('年度を確認してください。');
+    const amount = parseAnnualFee(req.body.amount);
+    const dueDate = parseDueDate(req.body.dueDate);
+    const association = await NeighborhoodAssociation.findOne({ _id: req.params.associationId, status: 'active', deletedAt: { $exists: false } });
+    if (!association) throw fail('町内会を確認できません。', 404);
+    const previous = feeEntryForYear(association, fiscalYear);
+    if (previous?.collectionStartedAt && (!amount || !dueDate)) throw fail('納入開始後は、金額（1円以上）と納付期限を空にできません。');
+    const before = previous ? { fiscalYear, amount: previous.amount, dueDate: previous.dueDate || null } : { fiscalYear, amount: null, dueDate: null };
+    const entry = {
+      fiscalYear, amount, updatedBy: req.user._id, updatedAt: new Date(),
+      ...(dueDate ? { dueDate } : {}),
+      ...(previous?.collectionStartedAt ? { collectionStartedAt: previous.collectionStartedAt, collectionStartedBy: previous.collectionStartedBy } : {}),
+      // 期限を変えたら、期限前の通知を改めて送れるようにする
+      ...(previous?.reminderSentAt && previous.dueDate === dueDate ? { reminderSentAt: previous.reminderSentAt } : {})
+    };
+    association.annualFees = [...(association.annualFees || []).filter(item => item.fiscalYear !== fiscalYear), entry].sort((a, b) => a.fiscalYear - b.fiscalYear);
+    await association.save();
+    await audit({ association: association._id, actor: req.user._id, action: 'association.annual_fee.updated', targetType: 'NeighborhoodAssociation', targetId: association._id, before, after: { fiscalYear, amount, dueDate: dueDate || null }, req });
+    req.session.notice = amount ? `${fiscalYear}年度の町内会費を${amount.toLocaleString('ja-JP')}円${dueDate ? `、納付期限を${formatDueDate(dueDate)}` : ''}に設定しました。` : `${fiscalYear}年度は町内会費を集金しない設定にしました。`;
+    return redirectAnnualSettings(res, association._id, fiscalYear);
+  } catch (error) { return next(error); }
+});
+
+// 納入開始: 住民のホームにボタンを出し、全会員に「町内会費納付のお願い」をメール・Pushで送る
+managementRouter.post('/:associationId/manage/annual/fee/start', requirePermission('association.manage'), verifyCsrfToken, async (req, res, next) => {
+  try {
+    const fiscalYear = Number(req.body.fiscalYear);
+    if (fiscalYear !== currentFeeYear()) throw fail('納入を開始できるのは今年度の町内会費だけです。');
+    const association = await NeighborhoodAssociation.findOne({ _id: req.params.associationId, status: 'active', deletedAt: { $exists: false } }).select('annualFees').lean();
+    if (!association) throw fail('町内会を確認できません。', 404);
+    const entry = feeEntryForYear(association, fiscalYear);
+    if (!(entry?.amount > 0) || !entry.dueDate) throw fail('先に町内会費（年額）と納付期限を保存してください。');
+    if (dueDateEnd(entry.dueDate) < new Date()) throw fail('納付期限が過ぎています。納付期限を変更してから開始してください。');
+    const startedAt = new Date();
+    // 二重に押されても通知は1回だけにする
+    const claimed = await NeighborhoodAssociation.updateOne(
+      { _id: association._id, annualFees: { $elemMatch: { fiscalYear, collectionStartedAt: { $exists: false } } } },
+      { $set: { 'annualFees.$[fee].collectionStartedAt': startedAt, 'annualFees.$[fee].collectionStartedBy': req.user._id } },
+      { arrayFilters: [{ 'fee.fiscalYear': fiscalYear }] }
+    );
+    if (!claimed.modifiedCount) { req.session.notice = `${fiscalYear}年度の町内会費の納入はすでに開始しています。`; return redirectAnnualSettings(res, association._id, fiscalYear); }
+    const count = await notifyCollectionStarted({ associationId: association._id, fiscalYear, entry });
+    await audit({ association: association._id, actor: req.user._id, action: 'association.annual_fee.collection_started', targetType: 'NeighborhoodAssociation', targetId: association._id, after: { fiscalYear, amount: entry.amount, dueDate: entry.dueDate, notified: count }, req });
+    req.session.notice = `${fiscalYear}年度の町内会費の納入を開始しました。会員${count}人に「町内会費納付のお願い」を送ります（メール・Push）。`;
+    return redirectAnnualSettings(res, association._id, fiscalYear);
   } catch (error) { return next(error); }
 });
 

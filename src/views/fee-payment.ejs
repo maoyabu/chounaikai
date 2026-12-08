@@ -1,0 +1,50 @@
+<%- include('partials/head') %><%- include('partials/header') %>
+<main class="page-shell page-narrow fee-payment-page">
+  <a class="back-link" href="/dashboard">← 町内会ホームへ戻る</a>
+  <% if (typeof notice !== 'undefined' && notice) { %><div class="alert alert-success" role="status"><%= notice %></div><% } %>
+  <section class="page-heading"><div><p class="eyebrow"><%= association.name %></p><h1>町内会費のお支払い</h1><p><%= fiscalYear %>年度（4月〜翌3月）の町内会費です。</p></div></section>
+  <% if (testMode) { %><p class="alert alert-error" role="note">テスト決済モードです。実際の請求は発生しません。</p><% } %>
+  <% if (canceled && !payment?.paid) { %><p class="alert alert-error" role="status">お支払いを中止しました。もう一度お支払いいただけます。</p><% } %>
+  <section class="content-card fee-payment-card">
+    <h2><%= fiscalYear %>年度 町内会費</h2>
+    <% if (!household) { %>
+      <p>会費を支払う世帯を確認できません。班長に、世帯台帳への登録と会員の紐付けを依頼してください。</p>
+    <% } else { %>
+      <dl class="fee-payment-summary">
+        <div><dt>世帯</dt><dd><%= household.displayName %></dd></div>
+        <div><dt>年額</dt><dd><%= amount > 0 ? `${amount.toLocaleString('ja-JP')}円` : '未設定' %></dd></div>
+        <% if (dueDate) { const m = dueDate.match(/^(\d{4})-(\d{2})-(\d{2})$/); %><div><dt>納付期限</dt><dd class="<%= overdue ? 'fee-overdue' : '' %>"><%= `${Number(m[1])}年${Number(m[2])}月${Number(m[3])}日` %><%= overdue ? '（期限を過ぎています）' : '' %></dd></div><% } %>
+        <div><dt>状況</dt><dd><span class="payment-status <%= payment?.paid ? 'is-paid' : '' %>" id="fee-payment-status"><%= payment?.paid ? '納付済み' : confirming ? '確認中' : '未納' %></span></dd></div>
+        <% if (payment?.paid && payment.paidAt) { %><div><dt>納付日</dt><dd><%= new Date(payment.paidAt).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' }) %><%= payment.method === 'stripe' ? '（オンライン決済）' : '' %></dd></div><% } %>
+      </dl>
+      <% if (payment?.paid) { %>
+        <p class="alert alert-success" role="status"><%= returned === 'paid' ? 'お支払いが完了しました。ありがとうございます。' : '今年度の町内会費は納付済みです。' %></p>
+      <% } else if (confirming) { %>
+        <p class="alert alert-success" role="status" id="fee-payment-confirming" data-status-url="/associations/<%= association._id %>/fees/status">お支払いを確認しています。この画面のまましばらくお待ちください。</p>
+      <% } else if (canPay) { %>
+        <form method="post" action="/associations/<%= association._id %>/fees/checkout"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button-primary button-wide">クレジットカードで支払う</button></form>
+        <p class="help-text">Stripe（決済サービス）のお支払い画面に移動します。カード情報はこのシステムには保存されません。</p>
+      <% } else if (!collectionStarted) { %>
+        <p>今年度の町内会費の納入はまだ始まっていません。町内会からのお知らせをお待ちください。</p>
+      <% } else if (!onlineEnabled) { %>
+        <p>この町内会では、オンラインでのお支払いを受け付けていません。班長にお支払いください。</p>
+      <% } else if (!(amount > 0)) { %>
+        <p>町内会費の金額が設定されていません。町内会管理者にお問い合わせください。</p>
+      <% } %>
+    <% } %>
+  </section>
+  <% if (household && history.length) { %>
+  <section class="content-card"><h2>過去の納付状況</h2><ul class="payment-history"><% history.forEach(item => { %><li><span><%= item.fiscalYear %>年度</span><span><%= item.paid ? '納付済み' : '未納' %></span></li><% }) %></ul></section>
+  <% } %>
+</main>
+<script>(() => {
+  const box = document.getElementById('fee-payment-confirming'); if (!box) return;
+  let tries = 0;
+  const check = async () => {
+    tries += 1;
+    try { const response = await fetch(box.dataset.statusUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin' }); if (response.ok && (await response.json()).paid) { location.replace(location.pathname); return; } } catch {}
+    if (tries < 20) setTimeout(check, 3000); else box.textContent = '確認に時間がかかっています。しばらくしてからこの画面を開き直してください。';
+  };
+  setTimeout(check, 2000);
+})();</script>
+<%- include('partials/foot') %>

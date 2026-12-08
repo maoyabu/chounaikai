@@ -12,7 +12,8 @@ export const notificationCategories = [
   ['attendance_poll', 'イベントの出欠確認'],
   ['event', '町内会行事の登録・変更・削除'], ['group_event', 'グループ行事の登録・変更・削除'],
   ['equipment_inventory', '設備・備品の棚卸し'], ['equipment_expiry', '設備・備品の期限アラート'], ['equipment_loan', '設備・備品の貸出申込み・承認'],
-  ['department_plan', '部会の目標・実施報告']
+  ['department_plan', '部会の目標・実施報告'],
+  ['association_fee', '町内会費の納付のお願い・納付期限のお知らせ']
 ];
 export const notificationCategory = type => {
   if (type.startsWith('join_application')) return 'join';
@@ -28,4 +29,4 @@ const schema = new mongoose.Schema({
 }, { timestamps: true });
 export const NotificationSettings = mongoose.model('NotificationSettings', schema);
 
-export const defaultNotificationChannel = category => ({ push: true, email: ['alert_level', 'danger_report', 'good_place'].includes(category) });
+export const defaultNotificationChannel = category => ({ push: true, email: ['alert_level', 'danger_report', 'good_place', 'association_fee'].includes(category) });

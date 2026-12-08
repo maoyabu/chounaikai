@@ -1,7 +1,6 @@
 import express from 'express';
+import { streamToResponse } from '../lib/streamResponse.js';
 import { sanitizeFaqAnswer, faqAnswerHtml, faqAnswerText } from '../services/faqAnswerService.js';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { acceptPublicPhotos } from '../services/publicPageImageService.js';
 import { persistFaqImages, deleteFaqImage, faqImageSizes } from '../services/faqImageService.js';
 import { attachmentContext } from '../services/messageAttachmentService.js';
@@ -202,5 +201,5 @@ const serveFaqImage = async (req, res, associationId, fileId) => {
   if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif'].includes(image.mimeType) || image.capabilities?.canDownload === false) throw fail('画像が見つかりません。', 404);
   const response = await context.client.request(`drive/v3/files/${fileId}?alt=media&supportsAllDrives=true`);
   res.set({ 'Content-Type': image.mimeType, 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff' });
-  await pipeline(Readable.fromWeb(response.body), res);
+  await streamToResponse(response.body, res);
 };

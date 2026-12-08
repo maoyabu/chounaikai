@@ -9,6 +9,7 @@ import mongoose from 'mongoose';
 import { PERSONAL_DATA_FIELDS, isPersonalDataCiphertext, decryptPersonalData, getPersonalDataPath, personalDataKeyring } from '../security/personalDataCrypto.js';
 import { decryptMfaSecret } from './mfaService.js';
 import { decryptDriveSecret } from './driveService.js';
+import { decryptStripeSecret } from './stripeConnectionService.js';
 
 const { BSON, GridFSBucket } = mongoose.mongo;
 const { EJSON } = BSON;
@@ -92,7 +93,7 @@ export async function* readBackupDocuments(entry, collection) {
 }
 
 // 復元先の暗号鍵でバックアップ内の暗号文を読めるかを確かめる（読めないまま復元するとログインや住所表示が壊れる）
-export const createKeyCheckers = ({ ring, mfaKey, driveKeyConfigured = Boolean(process.env.DRIVE_ENCRYPTION_KEY) } = {}) => {
+export const createKeyCheckers = ({ ring, mfaKey, driveKeyConfigured = Boolean(process.env.DRIVE_ENCRYPTION_KEY), stripeKeyConfigured = Boolean(process.env.STRIPE_ENCRYPTION_KEY) } = {}) => {
   const checkers = {};
   for (const [collection, fields] of Object.entries(PERSONAL_DATA_FIELDS)) {
     checkers[collection] = { label: '住所・電話番号などの個人情報', check: doc => {
@@ -108,6 +109,9 @@ export const createKeyCheckers = ({ ring, mfaKey, driveKeyConfigured = Boolean(p
   } };
   if (driveKeyConfigured) checkers.driveconnections = { label: 'Google Drive 連携', check: doc => {
     for (const field of ['clientSecret', 'refreshToken']) if (doc[field]) decryptDriveSecret(doc[field], doc.association);
+  } };
+  if (stripeKeyConfigured) checkers.stripe_connections = { label: 'オンライン決済（Stripe）連携', check: doc => {
+    for (const field of ['secretKey', 'webhookSecret']) if (doc[field]) decryptStripeSecret(doc[field], doc.association);
   } };
   return checkers;
 };

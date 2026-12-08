@@ -1,8 +1,7 @@
 import express from 'express';
+import { streamToResponse } from '../lib/streamResponse.js';
 import { QuestionThread } from '../models/questionThread.js';
 import mongoose from 'mongoose';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { requireLogin } from '../middleware/auth.js';
 import { OfficerAnnouncement, OfficerAnnouncementReceipt } from '../models/officerAnnouncement.js';
 import { AssociationEvent } from '../models/associationEvent.js';
@@ -54,7 +53,7 @@ export const streamFile = async (req, res, file, inline = true) => {
   const response = await ctx.client.request(`drive/v3/files/${driveId(file.fileId)}?alt=media&supportsAllDrives=true`);
   await req.auditPersonalData?.({ category: 'documents', resource: 'message-or-event-attachment', action: inline && safeImage ? 'view' : 'download', targets: [`file:${file.fileId}`] });
   res.set({ 'Content-Type': inline && safeImage ? item.mimeType : 'application/octet-stream', 'Content-Disposition': `${inline && safeImage ? 'inline' : 'attachment'}; filename="attachment"; filename*=UTF-8''${encodeURIComponent(file.originalName || item.name)}`, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
-  await pipeline(Readable.fromWeb(response.body), res);
+  await streamToResponse(response.body, res);
 };
 messageAttachmentsRouter.get('/:associationId/message-attachments/:fileId', requireLogin, wrap(async (req, res) => {
   await validAssociation(req);

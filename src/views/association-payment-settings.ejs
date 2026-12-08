@@ -1,0 +1,68 @@
+<%- include('partials/head') %><%- include('partials/header') %>
+<main class="page-shell page-narrow payment-settings-page">
+  <a class="back-link" href="/associations/<%= association._id %>/manage">← 町内会管理へ戻る</a>
+  <% if (typeof notice !== 'undefined' && notice) { %><div class="alert alert-success" role="status"><%= notice %></div><% } %>
+  <section class="page-heading"><div><p class="eyebrow">町内会管理</p><h1>オンライン決済設定</h1><p><%= association.name %>の町内会費を、住民がクレジットカードで支払えるようにします。決済サービスはStripeです。お金は町内会のStripeアカウントから、町内会の口座に直接入金されます。</p></div></section>
+
+  <section class="content-card">
+    <h2>現在の状態</h2>
+    <% if (!connection) { %>
+      <p>未接続です。下の手順でStripeのキーを登録してください。</p>
+    <% } else { %>
+      <dl class="fee-payment-summary">
+        <div><dt>モード</dt><dd><%= connection.mode === 'live' ? '本番' : 'テスト（実際の請求は発生しません）' %></dd></div>
+        <div><dt>登録キー</dt><dd>rk_<%= connection.mode %>_…<%= connection.secretKeyLast4 %></dd></div>
+        <% if (connection.accountDisplayName || connection.accountId) { %><div><dt>Stripeアカウント</dt><dd><%= connection.accountDisplayName || connection.accountId %></dd></div><% } %>
+        <div><dt>Webhook</dt><dd><%= connection.webhookEndpointId ? '自動作成済み' : '手動（Stripe CLI）' %></dd></div>
+        <div><dt>確認日時</dt><dd><%= connection.verifiedAt ? new Date(connection.verifiedAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' }) : '-' %></dd></div>
+        <div><dt><%= fiscalYear %>年度の町内会費</dt><dd><%= feeEntry?.amount > 0 ? `${feeEntry.amount.toLocaleString('ja-JP')}円` : (feeEntry ? '集金しない（0円）' : '未設定') %><% if (!(feeEntry?.amount > 0)) { %>（<a href="/associations/<%= association._id %>/manage/annual?year=<%= fiscalYear %>">年度設定の「町内会費」</a>で入力してください）<% } %></dd></div>
+      </dl>
+      <form method="post" action="<%= base %>/enabled" class="payment-enabled-form">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <label class="payment-toggle"><strong>住民の支払いを受け付ける</strong><input type="checkbox" role="switch" name="enabled" <%= connection.enabled ? 'checked' : '' %> onchange="this.form.submit()"><span><%= connection.enabled ? '受付中' : '停止中' %></span></label>
+      </form>
+    <% } %>
+  </section>
+
+  <section class="content-card">
+    <h2>1. Stripeで制限付きキーを作成</h2>
+    <p>町内会のStripeダッシュボードで「開発者」→「APIキー」を開き、「シークレットキーを作成」を押します。「キーへの権限の割り当て」では<strong>「カスタム権限」</strong>を選び、次の4項目だけを設定してください。</p>
+    <ul>
+      <li>Checkout Sessions：作成</li>
+      <li>Webhook Endpoints, Event Destinations：作成</li>
+      <li>Payment Intents：読み取る</li>
+      <li>Charges and Refunds：読み取る</li>
+    </ul>
+    <p class="help-text">そのほかの項目は「なし」のままにします。「Core」などの見出しの行で「読み取る」を選ぶと、その中の項目すべてに権限が付くので、見出しの行は選ばないでください。最後の確認画面で、「作成」が上の2項目だけで、残高（Balance）・顧客（Customers）・入金（Payouts）などに権限が付いていないことを確認してください。Products などが「読み取る」で残るのは、Checkout Sessions に付随する権限なので問題ありません。</p>
+    <p class="help-text">キーの名前は「まちの伝言板 町内会費決済」など、用途が分かる名前にします。作成したキーが <code>rk_test_</code>（本番は <code>rk_live_</code>）で始まっていることを確認してください。シークレットキー（sk_）は登録できません。</p>
+    <p class="help-text">本番で使う前に、Stripeの「設定」→「入金スケジュール」を「毎月」などに変更してください。初期設定の「手動」のままでは、町内会の口座に自動で入金されません。</p>
+  </section>
+
+  <section class="content-card">
+    <h2>2. キーを登録<% if (connection) { %><span class="payment-registered-label">（登録済み）</span><% } %></h2>
+    <form class="form-stack" method="post" action="<%= base %>">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <label>制限付きキー<input type="password" name="secretKey" required maxlength="300" autocomplete="off" placeholder="rk_test_… または rk_live_…"></label>
+      <% if (autoWebhook) { %>
+        <p class="help-text">登録時に、Stripeへ次のWebhookを自動で作成します：<br><code><%= webhookUrl %></code></p>
+      <% } else { %>
+        <label>Webhook署名シークレット（ローカル開発用）<input type="password" name="webhookSecret" required maxlength="300" autocomplete="off" placeholder="whsec_…"></label>
+        <p class="help-text">この環境は公開URLがHTTPSでないため、Webhookを自動作成できません。Stripe CLIで <code>stripe listen --forward-to <%= webhookUrl %> --events <%= webhookEvents.join(',') %></code> を実行し、表示された whsec_ の値を入力してください。</p>
+      <% } %>
+      <p class="help-text">キーを登録し直すと、確認が終わるまで住民の支払い受付は停止します。</p>
+      <button class="button button-primary"><%= connection ? 'キーを登録し直す' : 'キーを確認して登録' %></button>
+    </form>
+  </section>
+
+  <% if (connection) { %>
+  <section class="content-card">
+    <h2>接続の解除</h2>
+    <form method="post" action="<%= base %>/disconnect" onsubmit="return confirm('Stripeとの接続を解除しますか？住民はオンラインで支払えなくなります。')">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <p>解除すると、住民のオンライン決済を停止し、自動作成したWebhookを削除します。これまでの納付記録は残ります。</p>
+      <button class="button button-quiet">Stripeとの接続を解除</button>
+    </form>
+  </section>
+  <% } %>
+</main>
+<%- include('partials/foot') %>

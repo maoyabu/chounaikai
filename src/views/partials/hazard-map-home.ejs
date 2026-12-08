@@ -1,6 +1,7 @@
 <% if (memberships.length) { %>
 <div class="hazard-map-actions">
-  <% memberships.forEach(item => { const association = item.association; const active = Number.isInteger(association.alertLevel) && association.alertLevel >= 1 && association.alertLevel <= 5; %>
+  <% memberships.forEach(item => { const association = item.association; const active = Number.isInteger(association.alertLevel) && association.alertLevel >= 1 && association.alertLevel <= 5; const fee = item.feeStatus; %>
+  <% if (fee) { %><a class="button fee-home-button <%= fee.paid ? 'fee-home-paid' : 'fee-home-unpaid' %>" href="/associations/<%= association._id %>/fees" aria-label="<%= association.name %>の<%= fee.fiscalYear %>年度町内会費：<%= fee.paid ? '納付済み' : '納付のお願い' %>"><span><%= fee.fiscalYear %>年度町内会費</span><span><%= fee.paid ? '納付済' : '納付のお願い' %></span></a><% } %>
   <a class="button disaster-home-button <%= active ? 'alert-level-color-' + association.alertLevel : 'disaster-home-normal' %>" href="/associations/<%= association._id %>/disaster" aria-label="<%= association.name %>の防災情報<%= active ? '：警戒レベル' + association.alertLevel + '・' + (item.safetyState?.complete ? '安否登録完了' : '安否登録') : '' %>">
     <% if (memberships.length > 1) { %><small><%= association.name %></small><% } %><span><%= active ? '警戒レベル' + association.alertLevel + '・' + (item.safetyState?.complete ? '安否登録完了' : '安否登録') : '防災情報' %></span>
   </a>

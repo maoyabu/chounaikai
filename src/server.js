@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { runEquipmentReminders } from './services/equipmentService.js';
+import { runFeeReminders } from './services/feeCollectionService.js';
 import mongoose from 'mongoose';
 import { loadConfig } from './config/env.js';
 import { connectDatabase } from './db/connect.js';
@@ -36,6 +37,17 @@ try {
   };
   await equipmentReminders();
   setInterval(equipmentReminders, 60 * 60 * 1000).unref();
+  // 町内会費：納付期限1週間前の未納者への通知（1時間ごとに確認し、各年度1回だけ送る）
+  let feeRemindersRunning = false;
+  const feeReminders = async () => {
+    if (feeRemindersRunning) return;
+    feeRemindersRunning = true;
+    try { const count = await runFeeReminders(); if (count) console.log(`Queued ${count} association fee reminder(s).`); }
+    catch (error) { console.error('Association fee reminders failed:', error.message); }
+    finally { feeRemindersRunning = false; }
+  };
+  await feeReminders();
+  setInterval(feeReminders, 60 * 60 * 1000).unref();
   const cleanupExpiredAttachments = async () => {
     try {
       const count = await deleteExpiredAnnouncementAttachments();

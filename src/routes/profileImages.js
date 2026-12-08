@@ -1,7 +1,6 @@
 import express from 'express';
+import { streamToResponse } from '../lib/streamResponse.js';
 import mongoose from 'mongoose';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { NeighborhoodAssociation } from '../models/neighborhoodAssociation.js';
 import { AssociationGroup } from '../models/associationGroup.js';
 import { User } from '../models/user.js';
@@ -27,7 +26,7 @@ export const profileImageHandler = (dependencies = { User, attachmentContext, as
     if (!imageTypes.has(item.mimeType) || item.capabilities?.canDownload === false) return res.sendStatus(404);
     const response = await context.client.request(`drive/v3/files/${driveId(image.fileId)}?alt=media&supportsAllDrives=true`);
     res.set({ 'Content-Type': item.mimeType, 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff' });
-    await pipeline(Readable.fromWeb(response.body), res);
+    await streamToResponse(response.body, res);
   } catch (error) { next(error); }
 };
 profileImagesRouter.get('/profile-images/:userId/:token', profileImageHandler());
@@ -52,7 +51,7 @@ export const publicPhotoHandler = (dependencies = { NeighborhoodAssociation, Ass
     if (!imageTypes.has(item.mimeType) || item.capabilities?.canDownload === false) return res.sendStatus(404);
     const response = await context.client.request(`drive/v3/files/${driveId(fileId)}?alt=media&supportsAllDrives=true`);
     res.set({ 'Content-Type': item.mimeType, 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff' });
-    await pipeline(Readable.fromWeb(response.body), res);
+    await streamToResponse(response.body, res);
   } catch (error) { next(error); }
 };
 profileImagesRouter.get('/public-photos/:association/:fileId/:token', publicPhotoHandler());

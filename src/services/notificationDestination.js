@@ -35,6 +35,7 @@ export const notificationAction = (notification, context = {}) => {
     case 'equipment_expiry': return action(`${base}/equipment/purchase-list`);
     case 'equipment_loan': return action(id ? `${base}/equipment/${id}/loans#equipment-loan-requests` : `${base}/equipment`);
     case 'department_plan': return action(`${base}/department-plans`);
+    case 'association_fee': case 'association_fee_reminder': return action(`${base}/fees`, '町内会費を確認');
     case 'district_leader_assigned': return action(`${base}/leader`);
     case 'officer_assigned': return action(`${base}/officer`);
     case 'event': case 'group_event': return action(context.eventGroup ? `${base}/groups/${context.eventGroup}` : base);

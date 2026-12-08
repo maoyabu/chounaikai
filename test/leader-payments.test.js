@@ -84,8 +84,10 @@ for (const paid of [true, false]) test(`今年度の納付を${paid ? 'ON' : 'OF
     assert.equal(filter.association, request.params.associationId);
     return query({ _id: request.params.householdId });
   });
+  t.mock.method(AssociationFeePayment, 'findOne', () => query(paid ? null : { paid: true, method: 'manual' }));
   const save = t.mock.method(AssociationFeePayment, 'findOneAndUpdate', async (filter, update) => {
     assert.equal(filter.fiscalYear, year);
+    assert.equal(update.$set.method, 'manual');
     assert.equal(update.$set.paid, paid);
     assert.equal(update.$set.checkedBy, request.user._id);
     assert.equal(update.$set.paidAt === null, !paid);
@@ -110,4 +112,23 @@ test('担当外の世帯への保存を拒否する', async t => {
   t.mock.method(AnnualLeaderAssignment, 'find', () => query([id()]));
   t.mock.method(Household, 'findOne', () => query(null));
   await assert.rejects(handler('post')(req(), {}, next), error => error.status === 403);
+});
+
+test('オンライン決済で納付済みの世帯は班長が未納に戻せない', async t => {
+  const request = req(), district = id();
+  t.mock.method(AnnualLeaderAssignment, 'find', () => query([district]));
+  t.mock.method(Household, 'findOne', () => query({ _id: request.params.householdId }));
+  t.mock.method(AssociationFeePayment, 'findOne', () => query({ paid: true, method: 'stripe' }));
+  const save = t.mock.method(AssociationFeePayment, 'findOneAndUpdate', async () => {});
+  await assert.rejects(handler('post')(request, {}, next), error => error.status === 409 && /Stripeで返金/.test(error.message));
+  assert.equal(save.mock.callCount(), 0);
+});
+
+test('オンライン決済の納付はバッジを表示し、今年度のスイッチを無効にする', () => {
+  const template = fs.readFileSync('src/views/leader-payments.ejs', 'utf8').replace(/<%- include\('partials\/(?:head|header|foot)'\) %>/g, '');
+  const payment = { fiscalYear: year, paid: true, method: 'stripe', paidAt: new Date() };
+  const html = ejs.render(template, { association: { _id: id() }, districtGroups: [{ name: '1班' }], fiscalYear: year, currentYear: year, years: [year], csrfToken: 'token', households: [{ _id: id(), displayName: '青木家', districtLabel: '01', isLinked: true, linkedMemberNames: [], roleTags: [], history: [], payment, currentPayment: payment }] });
+  assert.match(html, /payment-method-tag">オンライン/);
+  assert.match(html, /role="switch"[^>]*disabled/);
+  assert.match(html, /Stripeで返金/);
 });

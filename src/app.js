@@ -81,6 +81,8 @@ import { associationEventsRouter } from './routes/associationEvents.js';
 import { associationGroupsRouter } from './routes/associationGroups.js';
 import { associationFinanceRouter } from './routes/associationFinance.js';
 import { notificationsRouter } from './routes/notifications.js';
+import { stripeWebhooksRouter } from './routes/stripeWebhooks.js';
+import { feePaymentsRouter } from './routes/feePayments.js';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -110,6 +112,8 @@ export const createApp = ({ mongoUri, sessionSecret, nodeEnv = 'development', pu
   app.use(securityHeaders(nodeEnv));
   app.use(enforceHttps(nodeEnv, publicBaseUrl));
   app.use((_req, res, next) => { res.locals.currentUser = null; res.locals.showNotificationPrompt = false; next(); });
+  // Stripe の Webhook は署名検証に加工前の本文を使うため、JSON の解析・セッションより前に受ける
+  app.use('/', stripeWebhooksRouter);
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false }));
   const limiterStore = rateLimitStore || (nodeEnv === 'production' ? createMongoRateStore() : createMemoryRateStore());
@@ -226,6 +230,7 @@ export const createApp = ({ mongoUri, sessionSecret, nodeEnv = 'development', pu
   app.use('/associations', equipmentRouter);
   app.use('/associations', documentsRouter);
   app.use('/associations', householdsRouter);
+  app.use('/associations', feePaymentsRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/associations', associationsRouter);
   app.use((_req, _res, next) => next(Object.assign(new Error('not_found'), { status: 404 })));

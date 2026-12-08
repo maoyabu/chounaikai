@@ -4,7 +4,7 @@
   <% if (notice) { %><div class="alert alert-success"><%= notice %></div><% } %>
   <a class="back-link" href="/associations/<%= association._id %>/manage">← 運営管理へ戻る</a>
   <section class="page-heading annual-heading"><div><p class="eyebrow">年度設定</p><h1><select class="annual-title-year-selector" aria-label="年度を選択" onchange="window.location.href='?year='+this.value"><% for (let year = fiscalYear - 2; year <= fiscalYear + 2; year++) { %><option value="<%= year %>" <%= year === fiscalYear ? 'selected' : '' %>><%= year %>年度</option><% } %></select>の運営体制</h1><p>前年度末に次年度の役員・班長を設定できます。</p></div><div class="annual-heading-actions"></div></section>
-  <div class="management-tabs" role="tablist"><button type="button" role="tab" data-annual-tab="officers">役員の選定・設定</button><button type="button" role="tab" data-annual-tab="leaders">班長の設定</button><button type="button" role="tab" data-annual-tab="plans">部会の事業計画</button></div>
+  <div class="management-tabs" role="tablist"><button type="button" role="tab" data-annual-tab="officers">役員の選定・設定</button><button type="button" role="tab" data-annual-tab="leaders">班長の設定</button><button type="button" role="tab" data-annual-tab="plans">部会の事業計画</button><button type="button" role="tab" data-annual-tab="fee">町内会費</button></div>
   <section class="content-card management-card annual-officer-admin-panel" data-annual-panel="officers">
     <h2>役員の設定</h2><p class="help-text">役員を先に登録し、必要に応じて町内会の会員を紐付けます。</p><button type="button" class="button button-primary" data-open-new-officer>新規登録</button>
     <dialog class="officer-dialog" id="new-officer-dialog"><div class="dialog-heading"><h3>役員を新規登録</h3><button type="button" class="dialog-close" data-close-new-officer>×</button></div>
@@ -60,6 +60,36 @@
     <h2>班長の設定</h2><p class="help-text">班長を先に登録し、必要に応じて町内会の会員を紐付けます。</p><button type="button" class="button button-primary" data-open-new-leader>新規登録</button>
     <dialog class="officer-dialog" id="new-leader-dialog"><div class="dialog-heading"><h3>班長を新規登録</h3><button type="button" class="dialog-close" data-close-new-leader>×</button></div><form class="resident-officer-form" action="/associations/<%= association._id %>/manage/leaders/create" method="post"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="fiscalYear" value="<%= fiscalYear %>"><label>地区・班<select name="districtGroupId" required><option value="">選択してください</option><% districtGroups.forEach((group) => { %><option value="<%= group._id %>"><%= group.name %></option><% }) %></select></label><label>住所<input name="address" type="text"></label><label>氏名<input name="name" required></label><label>氏名よみ<input name="nameKana" required></label><label>電話番号<input name="phone" type="tel"></label><label>携帯電話番号<input name="mobilePhone" type="tel"></label><div class="form-actions"><button class="button button-primary">登録</button></div></form></dialog>
     <h3>班長一覧</h3><div class="annual-officer-record-list"><% (leaderRecords || []).forEach((leader) => { %><article><div><strong><%= leader.name || leader.representative?.displayname || '氏名未登録' %></strong><span><%= leader.districtGroup?.name || '地区・班未設定' %></span><small><%= leader.nameKana || '' %>　<%= leader.phone || '' %>　<%= leader.mobilePhone || '' %></small><% if (leader.representative) { %><small>紐付け済み：<%= leader.representative.displayname || leader.representative.username || leader.representative.email %></small><% } %></div><div><button type="button" class="button button-quiet" data-open-leader-link="leader-link-<%= leader._id %>">会員を紐付け</button><form method="post" action="/associations/<%= association._id %>/manage/leaders/<%= leader._id %>/delete"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="text-danger">削除</button></form></div></article><dialog class="officer-dialog" id="leader-link-<%= leader._id %>"><div class="dialog-heading"><div><h3>会員を紐付け</h3><p class="selected-officer-summary"><%= leader.name || '氏名未登録' %> ／ <%= leader.districtGroup?.name || '地区・班未設定' %></p></div><button type="button" class="dialog-close" data-close-leader-link>×</button></div><label class="resident-search">名前・メールアドレスで検索<input type="search" data-leader-link-search="<%= leader._id %>"></label><div data-leader-link-results="<%= leader._id %>"><% (leaderCandidates || []).forEach((candidate) => { %><form method="post" action="/associations/<%= association._id %>/manage/leaders/<%= leader._id %>/link" data-leader-link-candidate data-search="<%= [candidate.name, candidate.email].join(' ') %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="userId" value="<%= candidate._id %>"><button class="resident-row-button"><strong><%= candidate.name %></strong><span><%= candidate.email %></span></button></form><% }) %></div></dialog><% }) %></div>
+  </section>
+  <% const feeEntry = (association.annualFees || []).find(item => item.fiscalYear === fiscalYear); const otherFees = (association.annualFees || []).filter(item => item.fiscalYear !== fiscalYear).sort((a, b) => b.fiscalYear - a.fiscalYear); %>
+  <section class="content-card management-card annual-fee-panel" data-annual-panel="fee">
+    <% const formatDue = value => { const m = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? `${Number(m[1])}年${Number(m[2])}月${Number(m[3])}日` : ''; }; const nowYear = new Date().getMonth() < 3 ? new Date().getFullYear() - 1 : new Date().getFullYear(); %>
+    <h2><%= fiscalYear %>年度の町内会費</h2>
+    <p class="help-text">年度（4月〜翌3月）ごとに、1世帯あたりの年額と納付期限を設定します。オンライン決済では、支払う時点の年度の金額を請求します。集金しない年度は0を入力してください。</p>
+    <dl class="fee-payment-summary annual-fee-current">
+      <div><dt>年額</dt><dd><%= feeEntry ? (feeEntry.amount ? `${feeEntry.amount.toLocaleString('ja-JP')}円` : '集金しない（0円）') : '未設定' %></dd></div>
+      <div><dt>納付期限</dt><dd><%= feeEntry?.dueDate ? formatDue(feeEntry.dueDate) : '未設定' %></dd></div>
+      <div><dt>納入</dt><dd><%= feeEntry?.collectionStartedAt ? `開始済み（${new Date(feeEntry.collectionStartedAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}）` : '未開始' %></dd></div>
+      <% if (feeEntry?.collectionStartedAt && feeEntry.dueDate) { %><div><dt>期限前の通知</dt><dd><%= feeEntry.reminderSentAt ? `送信済み（${new Date(feeEntry.reminderSentAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}）` : '納付期限の1週間前に、未納の会員へ送ります' %></dd></div><% } %>
+    </dl>
+    <form class="form-stack annual-fee-form" action="/associations/<%= association._id %>/manage/annual/fee" method="post">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="fiscalYear" value="<%= fiscalYear %>">
+      <label>町内会費（年額・円）<input name="amount" type="number" min="0" max="1000000" step="1" inputmode="numeric" required value="<%= feeEntry ? feeEntry.amount : (association.annualAssociationFee || '') %>"></label>
+      <% if (!feeEntry && association.annualAssociationFee > 0) { %><p class="help-text">以前の基本設定の金額（<%= association.annualAssociationFee.toLocaleString('ja-JP') %>円）を入れています。この年度の金額として使う場合は、そのまま保存してください。</p><% } %>
+      <label>納付期限<input name="dueDate" type="date" min="<%= fiscalYear %>-04-01" max="<%= fiscalYear + 1 %>-03-31" value="<%= feeEntry?.dueDate || '' %>" <%= feeEntry?.collectionStartedAt ? 'required' : '' %>></label>
+      <p class="help-text">納付期限の1週間前（朝9時）に、未納の会員へメール・Pushでお知らせします。期限を変更すると、新しい期限に合わせて改めて通知します。</p>
+      <div class="form-actions"><button class="button button-primary"><%= fiscalYear %>年度の町内会費を保存</button></div>
+    </form>
+    <% if (fiscalYear === nowYear && !feeEntry?.collectionStartedAt) { %>
+    <form class="annual-fee-start" action="/associations/<%= association._id %>/manage/annual/fee/start" method="post" onsubmit="return confirm('<%= fiscalYear %>年度の町内会費の納入を開始します。全会員に「町内会費納付のお願い」をメール・Pushで送ります。よろしいですか？')">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="fiscalYear" value="<%= fiscalYear %>">
+      <h3>納入の開始</h3>
+      <p class="help-text">開始すると、全会員に「町内会費納付のお願い」をメール・Pushで送り、町内会ホームに「町内会費納付のお願い」ボタンを表示します。オンライン決済も、開始してから受け付けます。</p>
+      <button class="button button-primary" <%= feeEntry?.amount > 0 && feeEntry.dueDate ? '' : 'disabled' %>>納入を開始して住民に通知</button>
+      <% if (!(feeEntry?.amount > 0 && feeEntry?.dueDate)) { %><p class="help-text">先に年額（1円以上）と納付期限を保存してください。</p><% } %>
+    </form>
+    <% } %>
+    <% if (otherFees.length) { %><h3>ほかの年度の設定</h3><ul class="payment-history"><% otherFees.forEach(item => { %><li><a href="?year=<%= item.fiscalYear %>"><%= item.fiscalYear %>年度</a><span><%= item.amount ? `${item.amount.toLocaleString('ja-JP')}円` : '集金しない' %><%= item.dueDate ? `・期限 ${formatDue(item.dueDate)}` : '' %></span></li><% }) %></ul><% } %>
   </section>
   <section class="content-card management-card annual-plan-admin-panel" data-annual-panel="plans">
     <div class="annual-plan-panel-heading"><h2>部会の事業計画</h2><button type="button" class="button button-primary" data-open-new-plan>新規登録</button></div><p class="help-text">各部会の年度目標を登録します。</p>

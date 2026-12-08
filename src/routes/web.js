@@ -44,6 +44,7 @@ import { changePassword } from '../services/passwordChangeService.js';
 import { notificationAction } from '../services/notificationDestination.js';
 import { AssociationEvent } from '../models/associationEvent.js';
 import { AssociationGroupJoinRequest, AssociationGroupMembership } from '../models/associationGroup.js';
+import { loadHomeFeeStatuses } from '../services/feeCollectionService.js';
 
 export const webRouter = express.Router();
 
@@ -695,6 +696,9 @@ webRouter.get('/dashboard', requireLogin, async (req, res, next) => {
     const privateEquipmentIds = new Set(privateEquipmentSettings.map(setting => String(setting.association)));
     const equipmentMemberships = visibleMemberships.filter(item => associationFeatureEnabled(item.association, 'equipment') && !privateEquipmentIds.has(String(item.association._id)));
     const financeReports = visibleMemberships.filter((item) => item.association.financePublic && associationFeatureEnabled(item.association, 'finance')).map((item) => ({ association: item.association }));
+    // 納入開始済みの町内会は、防災情報ボタンの左に「町内会費納付のお願い／納付済」ボタンを出す
+    const feeStatuses = await loadHomeFeeStatuses({ userId: req.user._id, memberships: visibleMemberships });
+    visibleMemberships.forEach(item => { item.feeStatus = feeStatuses.get(String(item.association._id)) || null; });
     const eventWindow = calendarWindow(req.query.month);
     const associationEvents = await visibleEvents(visibleMemberships.map(item => item.association._id), { now: eventWindow.first });
     const hiddenAnnouncements = await Notification.find({ recipient: req.user._id, hiddenAt: { $ne: null }, relatedType: 'OfficerAnnouncement' }).select('relatedId').lean();

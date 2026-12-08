@@ -62,7 +62,21 @@ const neighborhoodAssociationSchema = new mongoose.Schema({
   financePublic: { type: Boolean, default: false },
   financeFiscalStartMonth: { type: Number, default: 4, min: 1, max: 12 },
   financePaymentTypes: { type: [String], default: ['現金', '銀行引き落とし', 'クレジットカード'] },
-  annualAssociationFee: { type: Number, default: 0, min: 0 }
+  // 旧仕様（基本設定の年額）。現在は年度ごとの annualFees を使い、この値は年度設定の初期値にだけ使う
+  annualAssociationFee: { type: Number, default: 0, min: 0 },
+  annualFees: { type: [new mongoose.Schema({
+    fiscalYear: { type: Number, required: true, min: 2000, max: 2200 },
+    amount: { type: Number, required: true, min: 0, max: 1000000 },
+    // 納付期限（日本時間の日付 YYYY-MM-DD）
+    dueDate: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    updatedAt: Date,
+    // 町内会管理者が「納入開始」を押した日時。これ以降、住民のホームにボタンを出し、支払いを受け付ける
+    collectionStartedAt: Date,
+    collectionStartedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    // 納付期限1週間前の未納者への通知を送った（または送らないと決めた）日時
+    reminderSentAt: Date
+  }, { _id: false })], default: [] }
   ,financePaymentMethods: { type: [{ name: String, order: Number, active: Boolean }], default: [] }
 }, { timestamps: true, collection: 'neighborhood_associations' });
 

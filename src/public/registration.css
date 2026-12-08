@@ -2121,3 +2121,18 @@ h1, h2, h3, h4, h5, h6,
 .association-event-navigation.calendar-navigation-public>.calendar-nav-next{grid-column:3;grid-row:1;justify-self:end}
 .association-event-navigation.calendar-navigation-public button{white-space:nowrap}
 @media(max-width:600px){.association-event-navigation.calendar-navigation-public{gap:.25rem}.calendar-navigation-public>.calendar-nav-prev button,.calendar-navigation-public>.calendar-nav-next button{padding:.3rem .35rem}}
+/* 町内会費のオンライン決済 */
+.fee-payment-summary { display: grid; gap: .8rem; margin: 0 0 1.25rem; }
+.fee-payment-summary div { display: grid; grid-template-columns: 9rem 1fr; gap: .75rem; align-items: baseline; }
+.fee-payment-summary dt { color: var(--muted); font-size: .9rem; }
+.fee-payment-summary dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.fee-payment-summary .payment-status { font-size: 1rem; }
+.payment-method-tag { display: inline-block; margin-left: .4rem; padding: .15rem .5rem; border-radius: 999px; font-size: .75rem; font-weight: 800; color: #1d4f91; background: #e3edfb; }
+.payment-settings-page code { overflow-wrap: anywhere; }
+@media (max-width: 560px) { .fee-payment-summary div { grid-template-columns: 1fr; gap: .2rem; } }
+.payment-enabled-form .payment-toggle { flex-wrap: nowrap; }
+.payment-registered-label { color: var(--danger); }
+.annual-fee-current { margin: 1rem 0; } .annual-fee-form { max-width: 360px; }
+.fee-overdue { color: var(--danger); }
+.annual-fee-start { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.annual-fee-start h3 { margin: 0 0 .5rem; }

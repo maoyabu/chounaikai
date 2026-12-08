@@ -1,8 +1,8 @@
 import express from 'express';
+import { streamToResponse } from '../lib/streamResponse.js';
 import multer from 'multer';
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import ExcelJS from 'exceljs';
 import { documentCellText } from '../services/documentPreviewService.js';
 import { requireLogin, requirePermission } from '../middleware/auth.js';
@@ -137,7 +137,7 @@ documentsRouter.get('/:associationId/documents/files/:fileId/download', handler(
   const { response, mime, name } = await content(ctx.client, item);
   await req.auditPersonalData?.({ category: 'documents', resource: 'document-download', action: 'download', data: { association: ctx.association }, targets: [`file:${item.id}`] });
   res.set({ 'Content-Type': mime, 'Content-Disposition': `attachment; filename="document"; filename*=UTF-8''${encodeURIComponent(name)}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-  try { await pipeline(Readable.fromWeb(response.body), res); } catch (error) { if (!res.headersSent) throw error; }
+  await streamToResponse(response.body, res);
 }));
 const boundedContent = async response => {
   const chunks = []; let size = 0;
@@ -165,7 +165,7 @@ documentsRouter.get('/:associationId/documents/files/:fileId/pdf', handler(async
   const { response } = await content(ctx.client, item);
   await req.auditPersonalData?.({ category: 'documents', resource: 'document-pdf', data: { association: ctx.association }, targets: [`file:${item.id}`] });
   res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="document.pdf"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; frame-ancestors 'self'" });
-  try { await pipeline(Readable.fromWeb(response.body), res); } catch (error) { if (!res.headersSent) throw error; }
+  await streamToResponse(response.body, res);
 }));
 documentsRouter.get('/:associationId/documents/files/:fileId/delete', handler(async (req, res) => {
   const ctx = await context(req), item = await assertDriveItem(ctx.client, ctx.connection.rootFolderId, req.params.fileId, { allowRoot: false });

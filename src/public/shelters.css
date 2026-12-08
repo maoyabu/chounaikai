@@ -52,3 +52,11 @@
 .disaster-alert-emphasis { padding: 1.25rem 1.5rem; border-radius: .75rem; margin-bottom: 1.25rem; }
 .disaster-alert-emphasis h2 { color: inherit; margin: 0 0 .75rem; }
 .disaster-alert-emphasis p { color: inherit; margin: 0; font-weight: 800; line-height: 1.7; }
+/* 町内会ホーム：防災情報ボタンの左の「町内会費納付のお願い／納付済」（2行のコンパクトなボタン） */
+.fee-home-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem; min-height: 44px; padding: .4rem .8rem; font-size: .82rem; line-height: 1.25; text-align: center; border: 1px solid transparent; }
+.fee-home-button span { white-space: nowrap; }
+.fee-home-unpaid { background: #c8372d; border-color: #a92c23; color: #fff; }
+.fee-home-unpaid:hover { background: #a92c23; }
+.fee-home-paid { background: #2f6fb5; border-color: #255a94; color: #fff; }
+.fee-home-paid:hover { background: #255a94; }
+.fee-home-button:focus-visible { outline: 3px solid #245580; outline-offset: 3px; }
