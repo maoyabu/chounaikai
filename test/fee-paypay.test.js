@@ -28,7 +28,7 @@ const silence = t => t.mock.method(console, 'warn', () => {});
 test('支払い方法はカードを必ず含め、知らない方法は除く', () => {
   assert.deepEqual(normalizePaymentMethods(undefined), ['card']);
   assert.deepEqual(normalizePaymentMethods(['paypay']), ['card', 'paypay']);
-  assert.deepEqual(normalizePaymentMethods(['paypay', 'konbini', 'card']), ['card', 'paypay']);
+  assert.deepEqual(normalizePaymentMethods(['paypay', 'bank_transfer', 'card']), ['card', 'paypay']);
   assert.equal(paymentButtonLabel(['card']), 'クレジットカードで支払う');
   assert.equal(paymentButtonLabel(['card', 'paypay']), 'クレジットカード・PayPayで支払う');
 });
@@ -173,7 +173,7 @@ test('公開ページは公開設定がオンの町内会だけ表示し、公�
 
 test('会費のご案内と特定商取引法の表記を表示し、フッターから表記ページへたどれる', async () => {
   const association = { _id: id(), name: '桜町内会' };
-  const base = { association, disclosure: { representativeName: '山田 太郎', contactEmail: 'town@example.jp', contactPhone: '', address: '' }, refundPolicy: DEFAULT_REFUND_POLICY, fiscalYear: 2026, amount: 3300, dueDate: '2027-03-31', dueDateText: '2027年3月31日', onlineEnabled: true, paymentMethods: ['card', 'paypay'], guidePath: `/associations/${association._id}/fees/guide`, legalPath: `/associations/${association._id}/fees/legal`, footerLinks: [{ href: `/associations/${association._id}/fees/legal`, label: '特定商取引法に基づく表記' }], assetVersion: 'test', currentUser: null, currentPath: '/', hideDangerCompose: true };
+  const base = { association, disclosure: { representativeName: '山田 太郎', contactEmail: 'town@example.jp', contactPhone: '', address: '' }, refundPolicy: DEFAULT_REFUND_POLICY, fiscalYear: 2026, amount: 3300, dueDate: '2027-03-31', dueDateText: '2027年3月31日', onlineEnabled: true, paymentMethods: ['card', 'paypay'], methodsText: 'クレジットカード・PayPay', paymentButtonText: 'クレジットカード・PayPayで支払う', konbiniDays: 7, guidePath: `/associations/${association._id}/fees/guide`, legalPath: `/associations/${association._id}/fees/legal`, footerLinks: [{ href: `/associations/${association._id}/fees/legal`, label: '特定商取引法に基づく表記' }], assetVersion: 'test', currentUser: null, currentPath: '/', hideDangerCompose: true };
   const guide = await ejs.renderFile('src/views/fee-guide.ejs', { ...base, title: '桜町内会 町内会費のご案内' });
   assert.match(guide, /年額 3,300円（1世帯あたり）/);
   assert.match(guide, /クレジットカード・PayPay（オンライン）/);

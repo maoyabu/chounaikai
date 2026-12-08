@@ -6,8 +6,9 @@ import { Household } from '../models/organization.js';
 import { AssociationFeePayment } from '../models/associationFeePayment.js';
 import { FeeCheckout, StripeWebhookEvent } from '../models/feeCheckout.js';
 import { StripeConnection } from '../models/stripeConnection.js';
-import { collectionStarted, dueDateEnd, feeEntryForYear } from '../lib/associationFee.js';
-import { normalizePaymentMethods } from '../lib/feePaymentMethods.js';
+import { collectionStarted, dueDateEnd, feeEntryForYear, formatJstDeadline } from '../lib/associationFee.js';
+import { KONBINI_EXPIRES_AFTER_DAYS, konbiniLocked, methodsForAmount, paymentButtonLabel } from '../lib/feePaymentMethods.js';
+import { notifyFeeManagers, notifyFeeUser } from './feeNotificationService.js';
 import { feeFooterLinks } from './feeDisclosureService.js';
 import { appUrl, decryptStripeSecret, describeStripeFailure, loadActiveConnection, stripeError, stripeForConnection } from './stripeConnectionService.js';
 
@@ -37,15 +38,22 @@ export const loadFeeOverview = async ({ associationId, userId, fiscalYear = curr
     findPayableHousehold({ associationId, userId })
   ]);
   if (!association) throw stripeError('町内会を確認できません。', 404);
-  const payments = household ? await AssociationFeePayment.find({ association: associationId, household: household._id }).sort({ fiscalYear: -1 }).lean() : [];
+  const [payments, awaitingCheckout] = household ? await Promise.all([
+    AssociationFeePayment.find({ association: associationId, household: household._id }).sort({ fiscalYear: -1 }).lean(),
+    FeeCheckout.findOne({ association: associationId, household: household._id, fiscalYear, status: 'awaiting_payment' })
+  ]) : [[], null];
   const payment = payments.find(item => item.fiscalYear === fiscalYear) || null;
   const entry = feeEntryForYear(association, fiscalYear);
   const amount = Number(entry?.amount) || 0, started = collectionStarted(entry), dueDate = entry?.dueDate || '';
+  const paymentMethods = methodsForAmount(connection?.paymentMethods, amount);
+  // コンビニ払いの払込票が有効なあいだは、二重払いを防ぐため新しい支払いを受け付けない
+  const awaiting = !payment?.paid && konbiniLocked(awaitingCheckout) ? { voucherUrl: awaitingCheckout.voucherUrl, voucherExpiresAt: awaitingCheckout.voucherExpiresAt, deadlineText: formatJstDeadline(awaitingCheckout.voucherExpiresAt) } : null;
   return {
+    awaiting, awaitingCheckout: awaitingCheckout && !awaiting ? awaitingCheckout : null, paymentButtonText: paymentButtonLabel(paymentMethods),
     association, household, fiscalYear, amount, payment, history: payments.filter(item => item.fiscalYear !== fiscalYear),
     collectionStarted: started, dueDate, overdue: Boolean(dueDate && !payment?.paid && new Date() > dueDateEnd(dueDate)),
-    onlineEnabled: Boolean(connection), paymentMethods: normalizePaymentMethods(connection?.paymentMethods), footerLinks: feeFooterLinks(association), testMode: connection?.mode === 'test',
-    canPay: Boolean(connection && household && started && !payment?.paid)
+    onlineEnabled: Boolean(connection), paymentMethods, footerLinks: feeFooterLinks(association), testMode: connection?.mode === 'test',
+    canPay: Boolean(connection && household && started && !payment?.paid && !awaiting)
   };
 };
 
@@ -57,14 +65,43 @@ const reuseOrRetire = async ({ checkout, stripe }) => {
     await FeeCheckout.updateOne({ _id: checkout._id, status: 'open' }, { $set: { status: 'failed' } });
     return null;
   }
-  if (checkout.expiresAt && checkout.expiresAt.getTime() - now > 5 * 60 * 1000 && checkout.checkoutUrl) return checkout.checkoutUrl;
-  // 期限が近い・切れた Session は Stripe に状態を確かめてから閉じる（Webhook が遅れて支払い済みのことがある）
+  // 再利用の前に必ず Stripe に状態を確かめる。コンビニ払いは手続き後にこちらの画面へ戻らないため、
+  // Webhook が届かないと、完了済みの Session の URL へ案内してしまう
   const session = await stripe.checkout.sessions.retrieve(checkout.checkoutSessionId);
+  if (session.status === 'open' && checkout.checkoutUrl && checkout.expiresAt && checkout.expiresAt.getTime() - now > 5 * 60 * 1000) return checkout.checkoutUrl;
+  // 期限が近い・切れた・完了した Session は、状態を反映してから閉じる（Webhook が遅れて支払い済みのことがある）
   const result = await applyCheckoutSession({ associationId: checkout.association, session });
   if (result === 'paid') throw stripeError('今年度の町内会費はお支払い済みです。', 409);
+  if (result === 'awaiting') throw stripeError('コンビニでのお支払いを受け付けています。払込期限が過ぎるまで、別の方法ではお支払いいただけません。', 409);
   if (session.status === 'open') { try { await stripe.checkout.sessions.expire(session.id); } catch { /* 期限切れ直前など */ } }
   await FeeCheckout.updateOne({ _id: checkout._id, status: 'open' }, { $set: { status: 'expired' } });
   return null;
+};
+
+const retireAwaiting = async ({ checkout, stripe }) => {
+  if (checkout.checkoutSessionId) {
+    const session = await stripe.checkout.sessions.retrieve(checkout.checkoutSessionId);
+    if (await applyCheckoutSession({ associationId: checkout.association, session }) === 'paid') throw stripeError('今年度の町内会費はお支払い済みです。', 409);
+  }
+  await FeeCheckout.updateOne({ _id: checkout._id, status: 'awaiting_payment' }, { $set: { status: 'expired' } });
+};
+
+// 町内会費の画面を開いたときに、手続き中・支払い待ちの決済を Stripe と突き合わせる。
+// Webhook が遅れた・届かなかった場合でも、コンビニ払いの払込票の発行や支払いを画面に反映する。失敗しても画面は表示する
+export const syncPendingCheckout = async ({ associationId, userId, fiscalYear = currentFeeYear() }) => {
+  try {
+    const household = await findPayableHousehold({ associationId, userId });
+    if (!household) return 'ignored';
+    const checkout = await FeeCheckout.findOne({ association: associationId, household: household._id, fiscalYear, status: { $in: ['open', 'awaiting_payment'] }, checkoutSessionId: { $exists: true } }).sort({ createdAt: -1 });
+    if (!checkout) return 'ignored';
+    const connection = await loadActiveConnection(associationId);
+    if (!connection) return 'ignored';
+    const session = await stripeForConnection(connection).checkout.sessions.retrieve(checkout.checkoutSessionId);
+    return await applyCheckoutSession({ associationId, session });
+  } catch (error) {
+    console.warn('[stripe] 手続き中の決済の確認に失敗しました', { type: error?.type || error?.name });
+    return 'ignored';
+  }
 };
 
 // Checkout Session を作成して URL を返す。金額・世帯・年度はすべてサーバー側で決める
@@ -77,9 +114,12 @@ export const startFeeCheckout = async ({ associationId, user }) => {
   if (overview.payment?.paid) throw stripeError('今年度の町内会費はお支払い済みです。', 409);
   if (!(overview.amount > 0)) throw stripeError(`${fiscalYear}年度の町内会費が設定されていません。町内会管理者にお問い合わせください。`, 409);
   if (!overview.collectionStarted) throw stripeError(`${fiscalYear}年度の町内会費の納入はまだ始まっていません。町内会からのお知らせをお待ちください。`, 409);
+  if (overview.awaiting) throw stripeError(`コンビニでのお支払いを受け付けています（お支払い期限：${overview.awaiting.deadlineText}）。期限が過ぎるまで、別の方法ではお支払いいただけません。`, 409);
   const connection = await loadActiveConnection(associationId);
   try {
     const stripe = stripeForConnection(connection);
+    // 払込期限（＋猶予）を過ぎた支払い待ちは、Stripe に状態を確かめてから閉じる（Webhook が届かなかった場合の保険）
+    if (overview.awaitingCheckout) await retireAwaiting({ checkout: overview.awaitingCheckout, stripe });
     const existing = await FeeCheckout.findOne({ association: associationId, household: overview.household._id, fiscalYear, status: 'open' });
     const reused = await reuseOrRetire({ checkout: existing, stripe });
     if (reused) return reused;
@@ -97,7 +137,8 @@ export const startFeeCheckout = async ({ associationId, user }) => {
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',
         // 2026-09-30 の API 変更で payment_method_types は廃止。支払い方法の限定は allowed_payment_method_types で行う
-        allowed_payment_method_types: normalizePaymentMethods(connection.paymentMethods),
+        allowed_payment_method_types: overview.paymentMethods,
+        ...(overview.paymentMethods.includes('konbini') ? { payment_method_options: { konbini: { expires_after_days: KONBINI_EXPIRES_AFTER_DAYS } } } : {}),
         // Managed Payments（追加手数料3.5%）は使わない方針。アカウントの既定で有効になっていても、この決済では無効にする
         managed_payments: { enabled: false },
         line_items: [{ quantity: 1, price_data: { currency: 'jpy', unit_amount: overview.amount, product_data: { name: `${overview.association.name} ${fiscalYear}年度 町内会費` } } }],
@@ -120,7 +161,7 @@ export const startFeeCheckout = async ({ associationId, user }) => {
 
 // 支払い方法が1つに限られていれば、その種類を記録する（新旧どちらの API の項目名にも対応）
 const singleMethod = session => { const types = session.allowed_payment_method_types || session.payment_method_types || []; return types.length === 1 ? types[0] : undefined; };
-const KNOWN_METHODS = ['card', 'paypay'];
+const KNOWN_METHODS = ['card', 'paypay', 'konbini'];
 const paymentIntentId = session => typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
 
 const knownMethod = type => KNOWN_METHODS.includes(type) ? type : undefined;
@@ -147,18 +188,24 @@ const markPaid = async ({ checkout, session }) => {
   const single = knownMethod(singleMethod(session));
   const methodField = single ? { paymentMethodType: single } : {};
   const updated = await FeeCheckout.findOneAndUpdate(
-    { _id: checkout._id, status: { $in: ['open', 'expired', 'failed'] } },
+    { _id: checkout._id, status: { $in: ['open', 'awaiting_payment', 'expired', 'failed'] } },
     { $set: { status: 'paid', paidAt, amountReceived: session.amount_total, paymentIntentId: paymentIntentId(session), ...methodField } },
     { new: true }
   );
   if (!updated) return checkout.status === 'paid' ? 'paid' : 'ignored';
   if (session.amount_total !== checkout.amount) console.warn('[stripe] 会費の金額と決済額が一致しません', { feeCheckout: String(checkout._id), expected: checkout.amount, received: session.amount_total });
-  // オンライン決済は Stripe の記録が根拠になるため、手動チェック済みの行も 'stripe' に置き換える（checkedBy は残す）
-  await AssociationFeePayment.findOneAndUpdate(
-    { association: checkout.association, household: checkout.household, fiscalYear: checkout.fiscalYear },
-    { $set: { paid: true, paidAt, method: 'stripe', amount: session.amount_total, paidByUser: checkout.user, feeCheckout: checkout._id, ...methodField, refundedAt: null }, ...(single ? {} : { $unset: { paymentMethodType: 1 } }) },
-    { upsert: true, setDefaultsOnInsert: true, runValidators: true }
-  );
+  // すでに別の方法（現金・別の決済）で納付済みなら上書きしない。コンビニ払いは払込票の発行後に支払われるため、
+  // その間に班長が現金で納付済みにした場合などに二重になる。納付記録の一意インデックスで、納付済みの行への更新を挿入の衝突として検出する
+  try {
+    await AssociationFeePayment.findOneAndUpdate(
+      { association: checkout.association, household: checkout.household, fiscalYear: checkout.fiscalYear, $or: [{ paid: { $ne: true } }, { feeCheckout: checkout._id }] },
+      { $set: { paid: true, paidAt, method: 'stripe', amount: session.amount_total, paidByUser: checkout.user, feeCheckout: checkout._id, ...methodField, refundedAt: null }, ...(single ? {} : { $unset: { paymentMethodType: 1 } }) },
+      { upsert: true, setDefaultsOnInsert: true, runValidators: true }
+    );
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+    return flagDuplicate({ checkout, session });
+  }
   if (!single) {
     const method = await detectPaymentMethod({ associationId: checkout.association, session });
     if (method) await Promise.all([
@@ -167,6 +214,75 @@ const markPaid = async ({ checkout, session }) => {
     ]);
   }
   return 'paid';
+};
+
+// 二重払い: 決済は成立しているので記録は残し、町内会管理者に返金を依頼する
+const flagDuplicate = async ({ checkout, session }) => {
+  const flagged = await FeeCheckout.updateOne({ _id: checkout._id, duplicate: { $ne: true } }, { $set: { duplicate: true } });
+  console.warn('[stripe] 納付済みの世帯から二重に支払われました', { feeCheckout: String(checkout._id) });
+  if (flagged.modifiedCount) {
+    const [household, method] = await Promise.all([
+      Household.findOne({ _id: checkout.household }).select('displayName').lean(),
+      detectPaymentMethod({ associationId: checkout.association, session })
+    ]);
+    await notifyFeeManagers({
+      associationId: checkout.association, key: String(checkout._id),
+      title: `${checkout.fiscalYear}年度 町内会費が二重に納付されました`,
+      body: `${household?.displayName || '世帯'}の${checkout.fiscalYear}年度の町内会費は納付済みでしたが、オンライン決済${method === 'konbini' ? '（コンビニ払い）' : ''}でも${Number(session.amount_total || checkout.amount).toLocaleString('ja-JP')}円が支払われました。Stripeのダッシュボードの「支払い」から、どちらかを返金してください。`
+    });
+  }
+  return 'duplicate';
+};
+
+// コンビニ払い: Checkout の手続きが終わり、払込票が発行された（まだ支払われていない）
+const markAwaiting = async ({ checkout, session }) => {
+  if (checkout.status === 'awaiting_payment') return 'awaiting';
+  const id = paymentIntentId(session);
+  if (!id) return 'pending';
+  let details;
+  try {
+    const connection = await StripeConnection.findOne({ association: checkout.association }).select('+secretKey');
+    const intent = await stripeForConnection(connection).paymentIntents.retrieve(id);
+    details = intent?.next_action?.type === 'konbini_display_details' ? intent.next_action.konbini_display_details : null;
+  } catch (error) {
+    console.warn('[stripe] コンビニ払いの払込票を確認できませんでした', { feeCheckout: String(checkout._id), type: error?.type || error?.name });
+    return 'pending';
+  }
+  if (!details?.expires_at) return 'pending';
+  const voucherExpiresAt = new Date(details.expires_at * 1000);
+  let updated;
+  try {
+    updated = await FeeCheckout.findOneAndUpdate(
+      { _id: checkout._id, status: { $in: ['open', 'expired', 'failed'] } },
+      { $set: { status: 'awaiting_payment', voucherUrl: details.hosted_voucher_url, voucherExpiresAt, awaitingSince: new Date(), paymentIntentId: id, paymentMethodType: 'konbini' } },
+      { new: true }
+    );
+  } catch (error) {
+    // 同じ世帯で別の払込票が有効（通常は起きない）。この払込票で支払われた場合は二重払いとして検出する
+    if (error.code === 11000) { console.warn('[stripe] 同じ世帯の支払い待ちがすでにあります', { feeCheckout: String(checkout._id) }); return 'ignored'; }
+    throw error;
+  }
+  if (!updated) return 'ignored';
+  await notifyFeeUser({
+    checkout, kind: 'issued',
+    title: `${checkout.fiscalYear}年度 町内会費 コンビニ払いの払込票を発行しました`,
+    body: `お支払い期限は${formatJstDeadline(voucherExpiresAt)}です。ファミリーマート・ローソン・ミニストップ・セイコーマートでお支払いいただけます。払込票は、町内会費の画面の「払込票を表示」からいつでも確認できます。`
+  });
+  return 'awaiting';
+};
+
+// 払込期限が過ぎた（コンビニで支払われなかった）。新しい支払いを受け付けられるようにして、本人に知らせる
+const expireAwaiting = async ({ associationId, session }) => {
+  const meta = session?.metadata || {};
+  if (!same(meta.associationId, associationId) || !mongoose.isValidObjectId(meta.feeCheckoutId)) return 'ignored';
+  const checkout = await FeeCheckout.findOneAndUpdate({ _id: meta.feeCheckoutId, association: associationId, status: 'awaiting_payment' }, { $set: { status: 'expired' } }, { new: true });
+  if (!checkout) return setCheckoutStatus({ associationId, session, status: 'failed' });
+  await notifyFeeUser({
+    checkout, kind: 'expired',
+    title: `${checkout.fiscalYear}年度 町内会費 コンビニ払いの期限が過ぎました`,
+    body: 'コンビニ払いのお支払い期限が過ぎたため、払込票は使えなくなりました。お手数ですが、町内会費の画面からもう一度お手続きください。'
+  });
+  return 'expired';
 };
 
 // Checkout Session の状態を反映する。Webhook と、支払い後の戻り画面の両方から呼ぶ
@@ -179,6 +295,8 @@ export const applyCheckoutSession = async ({ associationId, session }) => {
   if (!checkout.checkoutSessionId) await FeeCheckout.updateOne({ _id: checkout._id, checkoutSessionId: { $exists: false } }, { $set: { checkoutSessionId: session.id } });
   else if (checkout.checkoutSessionId !== session.id) return 'ignored';
   if (session.payment_status === 'paid') return markPaid({ checkout, session });
+  // 手続きは終わったが未払い（コンビニ払いの払込票を発行した）
+  if (session.status === 'complete') return markAwaiting({ checkout, session });
   return 'pending';
 };
 
@@ -197,6 +315,15 @@ const applyRefund = async ({ associationId, charge }) => {
   const refundedAt = new Date();
   const checkout = await FeeCheckout.findOneAndUpdate({ association: associationId, paymentIntentId, status: 'paid' }, { $set: { status: 'refunded', refundedAt } }, { new: true });
   if (!checkout) return 'ignored';
+  // 二重払いのうち先の決済を返金した場合は、残っている方の決済を納付の根拠に付け替える（未納にはしない）
+  const remaining = await FeeCheckout.findOne({ association: associationId, household: checkout.household, fiscalYear: checkout.fiscalYear, status: 'paid', duplicate: true, _id: { $ne: checkout._id } });
+  if (remaining) {
+    const moved = await AssociationFeePayment.updateOne(
+      { association: associationId, feeCheckout: checkout._id },
+      { $set: { paid: true, paidAt: remaining.paidAt || refundedAt, method: 'stripe', amount: remaining.amountReceived, paidByUser: remaining.user, feeCheckout: remaining._id, refundedAt: null, ...(remaining.paymentMethodType ? { paymentMethodType: remaining.paymentMethodType } : {}) }, ...(remaining.paymentMethodType ? {} : { $unset: { paymentMethodType: 1 } }) }
+    );
+    if (moved.modifiedCount) { await FeeCheckout.updateOne({ _id: remaining._id }, { $unset: { duplicate: 1 } }); return 'refunded'; }
+  }
   await AssociationFeePayment.updateOne({ association: associationId, feeCheckout: checkout._id }, { $set: { paid: false, paidAt: null, refundedAt } });
   return 'refunded';
 };
@@ -208,7 +335,7 @@ export const handleStripeEvent = async ({ associationId, event }) => {
     case 'checkout.session.async_payment_succeeded':
       return applyCheckoutSession({ associationId, session: object });
     case 'checkout.session.async_payment_failed':
-      return setCheckoutStatus({ associationId, session: object, status: 'failed' });
+      return expireAwaiting({ associationId, session: object });
     case 'checkout.session.expired':
       return setCheckoutStatus({ associationId, session: object, status: 'expired' });
     case 'charge.refunded':

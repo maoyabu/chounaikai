@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { runEquipmentReminders } from './services/equipmentService.js';
-import { runFeeReminders } from './services/feeCollectionService.js';
+import { runFeeReminders, runKonbiniReminders } from './services/feeCollectionService.js';
 import mongoose from 'mongoose';
 import { loadConfig } from './config/env.js';
 import { connectDatabase } from './db/connect.js';
@@ -42,7 +42,11 @@ try {
   const feeReminders = async () => {
     if (feeRemindersRunning) return;
     feeRemindersRunning = true;
-    try { const count = await runFeeReminders(); if (count) console.log(`Queued ${count} association fee reminder(s).`); }
+    try {
+      const count = await runFeeReminders(); if (count) console.log(`Queued ${count} association fee reminder(s).`);
+      // コンビニ払いの払込期限の前日の通知
+      const konbini = await runKonbiniReminders(); if (konbini) console.log(`Queued ${konbini} konbini payment reminder(s).`);
+    }
     catch (error) { console.error('Association fee reminders failed:', error.message); }
     finally { feeRemindersRunning = false; }
   };

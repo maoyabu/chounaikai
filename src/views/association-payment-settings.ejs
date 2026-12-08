@@ -57,12 +57,14 @@
   <% if (connection) { %>
   <section class="content-card" id="payment-methods">
     <h2>3. 支払い方法</h2>
-    <p>クレジットカードは常に使えます。PayPayを使うには、先にStripeの「設定」→「決済手段」でPayPayを申し込み、PayPayの審査を受けてください。審査には、下の「4. 公開ページ」の公開が必要です。</p>
+    <p>クレジットカードは常に使えます。PayPayとコンビニ払いは、先にStripeの「設定」→「決済手段」で有効にしてください。PayPayには審査があり、審査には下の「4. 公開ページ」の公開が必要です。</p>
     <form method="post" action="<%= base %>/methods" class="form-stack">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <label class="checkbox-label"><input type="checkbox" checked disabled> クレジットカード</label>
       <label class="checkbox-label"><input type="checkbox" name="paypay" <%= paymentMethods.includes('paypay') ? 'checked' : '' %>> PayPay</label>
-      <p class="help-text">PayPayをオンにするとき、StripeでPayPayが使える状態かを自動で確認します（請求は発生しません）。キーを登録し直すと、支払い方法はクレジットカードだけに戻ります。</p>
+      <label class="checkbox-label"><input type="checkbox" name="konbini" <%= paymentMethods.includes('konbini') ? 'checked' : '' %>> コンビニ払い</label>
+      <p class="help-text">コンビニ払いの払込期限は、手続きから<%= konbiniDays %>日後の23:59までです。払込票の期限まで、その世帯はほかの方法では支払えません（二重払いを防ぐため）。年額が<%= konbiniMinAmount %>円未満の年度は使えません。手数料は1件3.6%（最低120円）、返金には1件275円かかり、住民に口座を確認する手続きが必要です。</p>
+      <p class="help-text">PayPayやコンビニ払いをオンにするとき、Stripeで使える状態かを自動で確認します（請求は発生しません）。キーを登録し直すと、支払い方法はクレジットカードだけに戻ります。</p>
       <button class="button button-primary">支払い方法を保存</button>
     </form>
   </section>

@@ -13,7 +13,7 @@ const associationFeePaymentSchema = new mongoose.Schema({
   paidByUser: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   feeCheckout: { type: mongoose.Schema.Types.ObjectId, ref: 'FeeCheckout' },
   // オンライン決済で使われた支払い方法（Stripe の決済手段の種類）。判別できなかった場合は空
-  paymentMethodType: { type: String, enum: ['card', 'paypay'] },
+  paymentMethodType: { type: String, enum: ['card', 'paypay', 'konbini'] },
   refundedAt: Date
 }, { timestamps: true, collection: 'association_fee_payments' });
 associationFeePaymentSchema.index({ association: 1, household: 1, fiscalYear: 1 }, { unique: true });

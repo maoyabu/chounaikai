@@ -9,6 +9,7 @@ import { AssociationMembership } from '../src/models/associationMembership.js';
 import { AssociationFeePayment } from '../src/models/associationFeePayment.js';
 import { Household } from '../src/models/organization.js';
 import { Notification } from '../src/models/notification.js';
+import { FeeCheckout } from '../src/models/feeCheckout.js';
 import { AuditLog } from '../src/models/auditLog.js';
 import { notificationCategory, defaultNotificationChannel, notificationCategories } from '../src/models/notificationSettings.js';
 import { notificationAction } from '../src/services/notificationDestination.js';
@@ -147,6 +148,7 @@ test('ホームのボタンは、納入開始後に未納・納付済み（現�
   t.mock.method(NeighborhoodAssociation, 'find', () => query([{ _id: associationId, annualFees: [{ fiscalYear: year, amount: 3000, dueDate: `${year + 1}-03-31`, collectionStartedAt: new Date() }] }]));
   t.mock.method(Household, 'find', () => query([ledger]));
   t.mock.method(AssociationMembership, 'find', () => query([{ user }]));
+  t.mock.method(FeeCheckout, 'findOne', () => query(null));
   let paid = null;
   t.mock.method(AssociationFeePayment, 'exists', async filter => { assert.equal(filter.paid, true); assert.equal(filter.method, undefined); return paid; });
   const memberships = [{ association: { _id: associationId } }];

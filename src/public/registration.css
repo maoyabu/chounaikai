@@ -2149,3 +2149,7 @@ h1, h2, h3, h4, h5, h6,
 .fee-legal-list dd { margin: 0; overflow-wrap: anywhere; }
 .fee-legal-multiline { white-space: pre-line; }
 @media (max-width: 560px) { .fee-legal-list div { grid-template-columns: 1fr; gap: .25rem; } }
+/* 町内会費: コンビニ払いの支払い待ち */
+.fee-konbini-awaiting p { margin: 0 0 .4rem; }
+.fee-konbini-awaiting p:last-child { margin-bottom: 0; }
+.payment-konbini-tag { color: #8a4b00; background: #fdebd3; }

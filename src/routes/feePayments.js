@@ -6,10 +6,10 @@ import { NeighborhoodAssociation } from '../models/neighborhoodAssociation.js';
 import { feeEntryForYear } from '../lib/associationFee.js';
 import { StripeConnection } from '../models/stripeConnection.js';
 import { AuditLog } from '../models/auditLog.js';
-import { confirmReturnedSession, currentFeeYear, loadFeeOverview, startFeeCheckout } from '../services/feeCheckoutService.js';
+import { confirmReturnedSession, currentFeeYear, loadFeeOverview, startFeeCheckout, syncPendingCheckout } from '../services/feeCheckoutService.js';
 import { appUrl, disconnectStripe, saveStripeConnection, stripeWebhookUrl, updatePaymentMethods, webhookAutoCreatable, STRIPE_WEBHOOK_EVENTS } from '../services/stripeConnectionService.js';
 import { DEFAULT_REFUND_POLICY, disclosurePublished, feeGuidePath, feeLegalPath, parseFeeDisclosure } from '../services/feeDisclosureService.js';
-import { normalizePaymentMethods } from '../lib/feePaymentMethods.js';
+import { KONBINI_EXPIRES_AFTER_DAYS, KONBINI_MIN_AMOUNT, normalizePaymentMethods, paymentMethodsText } from '../lib/feePaymentMethods.js';
 
 // 町内会費のオンライン決済（住民の支払い画面と、町内会管理者の接続設定）。設計: docs/STRIPE_PAYMENTS.md
 export const feePaymentsRouter = express.Router();
@@ -28,6 +28,7 @@ const audit = (req, action, after) => AuditLog.create({ association: req.params.
 feePaymentsRouter.get('/:associationId/fees', validAssociation, handler('町内会費のお支払い', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const returned = typeof req.query.session_id === 'string' ? await confirmReturnedSession({ associationId: req.params.associationId, sessionId: req.query.session_id, userId: req.user._id }) : null;
+  if (!returned) await syncPendingCheckout({ associationId: req.params.associationId, userId: req.user._id });
   const overview = await loadFeeOverview({ associationId: req.params.associationId, userId: req.user._id });
   res.render('fee-payment', { title: '町内会費のお支払い', ...overview, guidePath: disclosurePublished(overview.association) ? feeGuidePath(overview.association._id) : '', returned, confirming: returned === 'pending' && !overview.payment?.paid, canceled: req.query.canceled === '1' });
 }));
@@ -55,7 +56,7 @@ const renderSettings = async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const fiscalYear = currentFeeYear();
   return res.render('association-payment-settings', { title: 'オンライン決済設定', association, connection, fiscalYear, feeEntry: feeEntryForYear(association, fiscalYear), webhookUrl: stripeWebhookUrl(association._id), autoWebhook: webhookAutoCreatable(), webhookEvents: STRIPE_WEBHOOK_EVENTS, base: settingsPath(association._id),
-    paymentMethods: normalizePaymentMethods(connection?.paymentMethods),
+    paymentMethods: normalizePaymentMethods(connection?.paymentMethods), konbiniDays: KONBINI_EXPIRES_AFTER_DAYS, konbiniMinAmount: KONBINI_MIN_AMOUNT,
     disclosure: association.feeDisclosure || {}, disclosurePublished: disclosurePublished(association), defaultRefundPolicy: DEFAULT_REFUND_POLICY,
     associationAddress: [association.address?.prefecture, association.address?.city, association.address?.street].filter(Boolean).join(''),
     guideUrl: appUrl(feeGuidePath(association._id)), legalUrl: appUrl(feeLegalPath(association._id)) });
@@ -87,10 +88,9 @@ feePaymentsRouter.post('/:associationId/manage/payments/disconnect', verifyCsrfT
 
 // 支払い方法（PayPay の追加・停止）
 feePaymentsRouter.post('/:associationId/manage/payments/methods', verifyCsrfToken, requirePermission('association.manage'), handler('オンライン決済設定', async (req, res) => {
-  const paypay = req.body.paypay === 'on';
-  const methods = await updatePaymentMethods({ associationId: req.params.associationId, paypay });
+  const methods = await updatePaymentMethods({ associationId: req.params.associationId, paypay: req.body.paypay === 'on', konbini: req.body.konbini === 'on' });
   await audit(req, 'stripe_connection.payment_methods_updated', { paymentMethods: methods });
-  req.session.notice = paypay ? 'PayPayでの支払いを受け付けるようにしました。' : '支払い方法をクレジットカードだけにしました。';
+  req.session.notice = `支払い方法を保存しました（${paymentMethodsText(methods)}）。`;
   res.redirect(settingsPath(req.params.associationId));
 }));
 

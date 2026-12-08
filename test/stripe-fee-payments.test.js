@@ -102,7 +102,7 @@ test('署名が正しい支払い完了の通知で納付済みにする', t => 
   const result = await receiveStripeWebhook({ associationId: String(associationId), ...signed(sessionEvent({ associationId, checkout })) });
   assert.deepEqual(result, { status: 200, result: 'paid' });
   const [filter, update, options] = mocks.payments.mock.calls[0].arguments;
-  assert.deepEqual(filter, { association: associationId, household: checkout.household, fiscalYear: 2026 });
+  assert.deepEqual(filter, { association: associationId, household: checkout.household, fiscalYear: 2026, $or: [{ paid: { $ne: true } }, { feeCheckout: checkout._id }] });
   assert.equal(update.$set.paid, true);
   assert.equal(update.$set.method, 'stripe');
   assert.equal(update.$set.amount, 3000);
@@ -172,7 +172,7 @@ test('Webhookのルートは加工前の本文で署名を検証する', t => wi
 }));
 
 // --- Checkout の開始 ---
-const checkoutSetup = (t, { amount = 3000, paid = false, household = { _id: id(), displayName: '青木家' }, open = null, started = true } = {}) => {
+const checkoutSetup = (t, { amount = 3000, paid = false, household = { _id: id(), displayName: '青木家' }, open = null, started = true, sessionStatus = 'expired' } = {}) => {
   const associationId = id(), user = { _id: id(), displayname: '青木 太郎', email: 'aoki@example.invalid' };
   t.mock.method(NeighborhoodAssociation, 'findOne', () => query({ _id: associationId, name: '桜町内会', annualFees: amount === null ? [] : [{ fiscalYear: currentFeeYear(), amount, dueDate: `${currentFeeYear() + 1}-03-31`, ...(started ? { collectionStartedAt: new Date() } : {}) }, { fiscalYear: currentFeeYear() - 1, amount: 99999, collectionStartedAt: new Date() }] }));
   t.mock.method(StripeConnection, 'findOne', () => query({ association: associationId, mode: 'test', enabled: true, paymentMethods: ['card'], secretKey: encryptStripeSecret('rk_test_ABCDEFGHIJ1234', associationId) }));
@@ -185,7 +185,7 @@ const checkoutSetup = (t, { amount = 3000, paid = false, household = { _id: id()
   let sessionParams, options;
   t.mock.method(stripeFactory, 'create', () => ({ checkout: { sessions: {
     create: async (params, opts) => { sessionParams = params; options = opts; return { id: 'cs_test_new1234567890', url: 'https://checkout.stripe.com/c/pay/cs_test_new', expires_at: Math.floor(Date.now() / 1000) + 1860 }; },
-    retrieve: async () => ({ id: 'cs_test_old1234567890', status: 'expired', payment_status: 'unpaid', metadata: {} }),
+    retrieve: async () => ({ id: 'cs_test_old1234567890', status: sessionStatus, payment_status: 'unpaid', metadata: {} }),
     expire: async () => ({})
   } } }));
   return { associationId, user, household, created, updated, params: () => sessionParams, options: () => options };
@@ -227,7 +227,7 @@ test('納付済み・世帯未確認・金額未設定では決済画面を作�
 
 test('手続き中の決済があれば同じ画面を再利用する', t => withEnv({ STRIPE_ENCRYPTION_KEY: KEY }, async () => {
   const open = { _id: id(), status: 'open', checkoutSessionId: 'cs_test_old1234567890', checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_old', expiresAt: new Date(Date.now() + 20 * 60 * 1000), createdAt: new Date() };
-  const ctx = checkoutSetup(t, { open });
+  const ctx = checkoutSetup(t, { open, sessionStatus: 'open' });
   assert.equal(await startFeeCheckout({ associationId: String(ctx.associationId), user: ctx.user }), open.checkoutUrl);
   assert.equal(ctx.created.mock.callCount(), 0);
 }));
@@ -251,13 +251,13 @@ test('戻り画面では本人の世帯の決済だけを確認する', t => wit
 }));
 
 test('住民の支払い画面はテストモードと納付状況を表示する', async () => {
-  const base = { title: '町内会費のお支払い', association: { _id: id(), name: '桜町内会' }, household: { _id: id(), displayName: '青木家' }, fiscalYear: 2026, amount: 3000, history: [], collectionStarted: true, dueDate: '2027-01-31', overdue: false, onlineEnabled: true, testMode: true, returned: null, confirming: false, canceled: false, paymentMethods: ['card'], guidePath: '', csrfToken: 'token', assetVersion: 'test', currentUser: null, currentPath: '/', hideDangerCompose: true };
+  const base = { title: '町内会費のお支払い', association: { _id: id(), name: '桜町内会' }, household: { _id: id(), displayName: '青木家' }, fiscalYear: 2026, amount: 3000, history: [], collectionStarted: true, dueDate: '2027-01-31', overdue: false, onlineEnabled: true, testMode: true, returned: null, confirming: false, canceled: false, paymentMethods: ['card'], paymentButtonText: 'クレジットカードで支払う', awaiting: null, guidePath: '', csrfToken: 'token', assetVersion: 'test', currentUser: null, currentPath: '/', hideDangerCompose: true };
   const unpaid = await ejs.renderFile('src/views/fee-payment.ejs', { ...base, payment: null, canPay: true });
   assert.match(unpaid, /テスト決済モード/);
   assert.match(unpaid, /3,000円/);
   assert.match(unpaid, /fees\/checkout/);
   assert.match(unpaid, />クレジットカードで支払う</);
-  const withPaypay = await ejs.renderFile('src/views/fee-payment.ejs', { ...base, payment: null, canPay: true, paymentMethods: ['card', 'paypay'], guidePath: '/associations/x/fees/guide', footerLinks: [{ href: '/associations/x/fees/legal', label: '特定商取引法に基づく表記' }] });
+  const withPaypay = await ejs.renderFile('src/views/fee-payment.ejs', { ...base, payment: null, canPay: true, paymentMethods: ['card', 'paypay'], paymentButtonText: 'クレジットカード・PayPayで支払う', guidePath: '/associations/x/fees/guide', footerLinks: [{ href: '/associations/x/fees/legal', label: '特定商取引法に基づく表記' }] });
   assert.match(withPaypay, />クレジットカード・PayPayで支払う</);
   assert.match(withPaypay, /QRコード/);
   assert.match(withPaypay, /href="\/associations\/x\/fees\/legal">特定商取引法に基づく表記/);
@@ -278,7 +278,7 @@ test('住民の支払い画面はテストモードと納付状況を表示す�
 });
 
 test('設定画面はキーの末尾だけを表示する', async () => {
-  const html = await ejs.renderFile('src/views/association-payment-settings.ejs', { title: 'オンライン決済設定', association: { _id: id(), name: '桜町内会' }, fiscalYear: 2026, feeEntry: { fiscalYear: 2026, amount: 3000 }, connection: { mode: 'test', secretKeyLast4: 'WXYZ', enabled: true, verifiedAt: new Date() }, webhookUrl: 'http://localhost:3003/webhooks/stripe/x', autoWebhook: false, webhookEvents: ['checkout.session.completed'], base: '/associations/x/manage/payments', paymentMethods: ['card'], disclosure: {}, disclosurePublished: false, defaultRefundPolicy: '返金の説明', associationAddress: '', guideUrl: 'https://town.example/associations/x/fees/guide', legalUrl: 'https://town.example/associations/x/fees/legal', csrfToken: 'token', assetVersion: 'test', currentUser: null, currentPath: '/', hideDangerCompose: true });
+  const html = await ejs.renderFile('src/views/association-payment-settings.ejs', { title: 'オンライン決済設定', association: { _id: id(), name: '桜町内会' }, fiscalYear: 2026, feeEntry: { fiscalYear: 2026, amount: 3000 }, connection: { mode: 'test', secretKeyLast4: 'WXYZ', enabled: true, verifiedAt: new Date() }, webhookUrl: 'http://localhost:3003/webhooks/stripe/x', autoWebhook: false, webhookEvents: ['checkout.session.completed'], base: '/associations/x/manage/payments', paymentMethods: ['card'], konbiniDays: 7, konbiniMinAmount: 120, disclosure: {}, disclosurePublished: false, defaultRefundPolicy: '返金の説明', associationAddress: '', guideUrl: 'https://town.example/associations/x/fees/guide', legalUrl: 'https://town.example/associations/x/fees/legal', csrfToken: 'token', assetVersion: 'test', currentUser: null, currentPath: '/', hideDangerCompose: true });
   assert.match(html, /rk_test_…WXYZ/);
   assert.match(html, /name="paypay" >/);
   assert.match(html, /manage\/payments\/disclosure/);

@@ -10,7 +10,7 @@ const schema = new mongoose.Schema({
   webhookEndpointId: String,
   accountId: String,
   accountDisplayName: String,
-  paymentMethods: { type: [{ type: String, enum: ['card', 'paypay'] }], default: ['card'] },
+  paymentMethods: { type: [{ type: String, enum: ['card', 'paypay', 'konbini'] }], default: ['card'] },
   enabled: { type: Boolean, default: false },
   verifiedAt: Date,
   connectedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }

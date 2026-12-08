@@ -4,7 +4,10 @@ import { AssociationMembership } from '../models/associationMembership.js';
 import { Household } from '../models/organization.js';
 import { AssociationFeePayment } from '../models/associationFeePayment.js';
 import { Notification } from '../models/notification.js';
-import { collectionStarted, dueDateEnd, feeEntryForYear, formatDueDate, reminderTime } from '../lib/associationFee.js';
+import { FeeCheckout } from '../models/feeCheckout.js';
+import { collectionStarted, dueDateEnd, feeEntryForYear, formatDueDate, formatJstDeadline, konbiniReminderTime, reminderTime } from '../lib/associationFee.js';
+import { konbiniLocked } from '../lib/feePaymentMethods.js';
+import { notifyFeeUser } from './feeNotificationService.js';
 
 // 町内会費の納入（納入開始の通知、ホームのボタン、期限前の未納者への通知）。設計: docs/STRIPE_PAYMENTS.md
 export const currentFeeYear = (date = new Date()) => date.getMonth() < 3 ? date.getFullYear() - 1 : date.getFullYear();
@@ -97,9 +100,32 @@ export const loadHomeFeeStatuses = async ({ userId, memberships, now = new Date(
     const household = resolveMemberHouseholds({ households, memberships: members }).get(String(userId));
     if (!household) continue;
     const paid = await AssociationFeePayment.exists({ association: association._id, household: household._id, fiscalYear, paid: true });
-    statuses.set(String(association._id), { fiscalYear, paid: Boolean(paid), dueDate: entry.dueDate, overdue: !paid && entry.dueDate && now > dueDateEnd(entry.dueDate) });
+    // 未納のうち、コンビニ払いの払込票を発行済みの世帯は2行目を「コンビニ払い待ち」にする
+    const awaiting = !paid && konbiniLocked(await FeeCheckout.findOne({ association: association._id, household: household._id, fiscalYear, status: 'awaiting_payment' }).select('status voucherExpiresAt').lean(), now);
+    statuses.set(String(association._id), { fiscalYear, paid: Boolean(paid), dueDate: entry.dueDate, overdue: !paid && entry.dueDate && now > dueDateEnd(entry.dueDate), ...(awaiting ? { awaiting: true } : {}) });
   }
   return statuses;
+};
+
+// コンビニ払いの払込期限の前日 9:00 に、まだ支払っていない本人へ知らせる。送る前に記録を確保し、1回だけ送る
+export const runKonbiniReminders = async ({ now = new Date() } = {}) => {
+  const candidates = await FeeCheckout.find({ status: 'awaiting_payment', voucherReminderSentAt: { $exists: false }, voucherExpiresAt: { $gt: now } }).select('association household fiscalYear user voucherExpiresAt awaitingSince').lean();
+  let sent = 0;
+  for (const checkout of candidates) {
+    if (now < konbiniReminderTime(checkout.voucherExpiresAt)) continue;
+    const claimed = await FeeCheckout.updateOne({ _id: checkout._id, status: 'awaiting_payment', voucherReminderSentAt: { $exists: false } }, { $set: { voucherReminderSentAt: now } });
+    if (!claimed.modifiedCount) continue;
+    // 払込票の発行が前日9時より後だった場合は、発行時の通知と重なるので送らない
+    const issuedLate = checkout.awaitingSince && new Date(checkout.awaitingSince) >= konbiniReminderTime(checkout.voucherExpiresAt);
+    if (issuedLate) continue;
+    await notifyFeeUser({
+      checkout, kind: 'reminder',
+      title: `${checkout.fiscalYear}年度 町内会費 コンビニ払いの期限は明日です`,
+      body: `コンビニ払いのお支払い期限は${formatJstDeadline(checkout.voucherExpiresAt)}です。払込票は、町内会費の画面の「払込票を表示」から確認できます。`
+    });
+    sent += 1;
+  }
+  return sent;
 };
 
 export const isValidAssociationId = value => mongoose.isValidObjectId(value);

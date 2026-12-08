@@ -21,6 +21,7 @@ export const notificationCategory = type => {
   if (type.startsWith('withdrawal_')) return 'withdrawal';
   if (type.startsWith('question_')) return 'question';
   if (['district_leader_assigned', 'officer_assigned'].includes(type)) return 'assignment';
+  if (type.startsWith('association_fee')) return 'association_fee';
   return type.replace(/_reminder$/, '');
 };
 const schema = new mongoose.Schema({

@@ -1,5 +1,5 @@
 <%- include('partials/head') %><%- include('partials/header') %>
-<% const methodNames = paymentMethods.map(item => ({ card: 'クレジットカード', paypay: 'PayPay' })[item]).join('・'); const onRequest = '請求があった場合は、遅滞なく開示します。'; %>
+<% const onRequest = '請求があった場合は、遅滞なく開示します。'; %>
 <main class="page-shell page-narrow fee-legal-page">
   <a class="back-link" href="<%= guidePath %>">← 町内会費のご案内へ戻る</a>
   <section class="page-heading"><div><p class="eyebrow"><%= association.name %></p><h1>特定商取引法に基づく表記</h1></div></section>
@@ -12,8 +12,8 @@
       <div><dt>メールアドレス</dt><dd><a href="mailto:<%= disclosure.contactEmail %>"><%= disclosure.contactEmail %></a></dd></div>
       <div><dt>販売価格</dt><dd><%= amount > 0 ? `${fiscalYear}年度 町内会費 年額${amount.toLocaleString('ja-JP')}円（1世帯あたり）` : '各年度の町内会費は、町内会で決定し、町内会費のご案内ページに掲載します。' %></dd></div>
       <div><dt>販売価格以外の必要料金</dt><dd>なし（インターネットの接続料金・通信料金はお客様のご負担となります）</dd></div>
-      <div><dt>お支払い方法</dt><dd><%= onlineEnabled ? methodNames : '班長への現金でのお支払い' %></dd></div>
-      <div><dt>お支払い時期</dt><dd><%= onlineEnabled ? '各決済サービスでのお手続きが完了した時点でお支払いが確定します。' : '' %><%= dueDateText ? `納付期限は${dueDateText}です。` : '' %></dd></div>
+      <div><dt>お支払い方法</dt><dd><%= onlineEnabled ? `${methodsText}、または班長への現金でのお支払い` : '班長への現金でのお支払い' %></dd></div>
+      <div><dt>お支払い時期</dt><dd><%= onlineEnabled ? '各決済サービスでのお手続きが完了した時点でお支払いが確定します。' : '' %><%= onlineEnabled && paymentMethods.includes('konbini') ? `コンビニ払いは、お手続きから${konbiniDays}日以内（最終日の23:59まで）にお店でお支払いいただいた時点で確定します。` : '' %><%= dueDateText ? `納付期限は${dueDateText}です。` : '' %></dd></div>
       <div><dt>役務の提供時期</dt><dd>納付した年度（4月〜翌3月）の町内会の活動に、会員世帯として参加・利用いただけます。</dd></div>
       <div><dt>返金・キャンセル</dt><dd class="fee-legal-multiline"><%= refundPolicy %></dd></div>
     </dl>

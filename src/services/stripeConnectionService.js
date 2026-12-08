@@ -132,37 +132,45 @@ export const disconnectStripe = async ({ associationId }) => {
 
 export const loadActiveConnection = associationId => StripeConnection.findOne({ association: associationId, enabled: true }).select('+secretKey');
 
-// PayPay は Stripe での申し込みと PayPay の審査が終わるまで使えない。オンにする前に、PayPay だけの Checkout を実際に作って確かめ、すぐに無効にする
-export const verifyPaypayAvailable = async connection => {
+const UNAVAILABLE_MESSAGES = {
+  paypay: 'StripeでPayPayがまだ使える状態になっていません。Stripeの「設定」→「決済手段」で、PayPayの審査が完了しているか確認してください。',
+  konbini: 'Stripeでコンビニ払いがまだ使える状態になっていません。Stripeの「設定」→「決済手段」で、コンビニ払いが有効になっているか確認してください。'
+};
+const METHOD_NAMES = { paypay: 'PayPay', konbini: 'コンビニ払い' };
+
+// PayPay やコンビニ払いは Stripe で有効にする（PayPay は審査がある）まで使えない。オンにする前に、その方法だけの Checkout を実際に作って確かめ、すぐに無効にする
+export const verifyPaymentMethodAvailable = async (connection, type) => {
+  if (!UNAVAILABLE_MESSAGES[type]) throw stripeError('支払い方法を確認してください。');
   const stripe = stripeForConnection(connection);
   let session;
   try {
     session = await stripe.checkout.sessions.create({
       mode: 'payment',
-      allowed_payment_method_types: ['paypay'],
+      allowed_payment_method_types: [type],
       managed_payments: { enabled: false },
-      line_items: [{ quantity: 1, price_data: { currency: 'jpy', unit_amount: 100, product_data: { name: 'PayPay 利用確認（決済されません）' } } }],
-      metadata: { purpose: 'paypay_check', associationId: String(connection.association) },
+      line_items: [{ quantity: 1, price_data: { currency: 'jpy', unit_amount: 1000, product_data: { name: `${METHOD_NAMES[type]} 利用確認（決済されません）` } } }],
+      metadata: { purpose: `${type}_check`, associationId: String(connection.association) },
       success_url: appUrl(`/associations/${connection.association}/manage/payments`),
       cancel_url: appUrl(`/associations/${connection.association}/manage/payments`)
     });
   } catch (error) {
     if (error?.type === 'StripeInvalidRequestError') {
       describeStripeFailure(error);
-      throw stripeError('StripeでPayPayがまだ使える状態になっていません。Stripeの「設定」→「決済手段」で、PayPayの審査が完了しているか確認してください。', 409);
+      throw stripeError(UNAVAILABLE_MESSAGES[type], 409);
     }
     throw describeStripeFailure(error);
   }
   try { await stripe.checkout.sessions.expire(session.id); } catch { /* 30分後に自動で期限切れになる */ }
   return true;
 };
+export const verifyPaypayAvailable = connection => verifyPaymentMethodAvailable(connection, 'paypay');
 
-// 支払い方法を変える。PayPay を追加するときだけ Stripe で利用できるか確かめる
-export const updatePaymentMethods = async ({ associationId, paypay }) => {
+// 支払い方法を変える。新しく追加する方法だけ Stripe で利用できるか確かめる
+export const updatePaymentMethods = async ({ associationId, paypay = false, konbini = false }) => {
   const connection = await StripeConnection.findOne({ association: associationId }).select('+secretKey');
   if (!connection) throw stripeError('先にStripeのキーを登録してください。', 409);
-  const methods = paypay ? ['card', 'paypay'] : ['card'];
-  if (paypay && !connection.paymentMethods?.includes('paypay')) await verifyPaypayAvailable(connection);
+  const methods = ['card', ...(paypay ? ['paypay'] : []), ...(konbini ? ['konbini'] : [])];
+  for (const type of methods.filter(item => item !== 'card' && !connection.paymentMethods?.includes(item))) await verifyPaymentMethodAvailable(connection, type);
   await StripeConnection.updateOne({ _id: connection._id }, { $set: { paymentMethods: methods } });
   return methods;
 };

@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import { NeighborhoodAssociation } from '../models/neighborhoodAssociation.js';
 import { StripeConnection } from '../models/stripeConnection.js';
 import { feeEntryForYear, formatDueDate } from '../lib/associationFee.js';
-import { normalizePaymentMethods } from '../lib/feePaymentMethods.js';
+import { KONBINI_EXPIRES_AFTER_DAYS, methodsForAmount, paymentButtonLabel, paymentMethodsText } from '../lib/feePaymentMethods.js';
 
 // 町内会費の公開ページ（会費のご案内・特定商取引法に基づく表記）。PayPay の審査では、会費と価格を書いた公開ページと、
 // ヘッダーかフッターからリンクされた表記ページが求められる。設計: docs/STRIPE_PAYMENTS.md
@@ -53,11 +53,13 @@ export const loadPublicFeePage = async ({ associationId, fiscalYear }) => {
   if (!disclosurePublished(association)) throw notFound();
   const connection = await StripeConnection.findOne({ association: associationId, enabled: true }).select('paymentMethods').lean();
   const entry = feeEntryForYear(association, fiscalYear);
+  const amount = Number(entry?.amount) || 0;
+  const paymentMethods = methodsForAmount(connection?.paymentMethods, amount);
   return {
     association: { _id: association._id, name: association.name },
     disclosure: association.feeDisclosure,
     refundPolicy: association.feeDisclosure.refundPolicy || DEFAULT_REFUND_POLICY,
-    fiscalYear, amount: Number(entry?.amount) || 0, dueDate: entry?.dueDate || '', dueDateText: entry?.dueDate ? formatDueDate(entry.dueDate) : '',
-    onlineEnabled: Boolean(connection), paymentMethods: normalizePaymentMethods(connection?.paymentMethods)
+    fiscalYear, amount, dueDate: entry?.dueDate || '', dueDateText: entry?.dueDate ? formatDueDate(entry.dueDate) : '',
+    onlineEnabled: Boolean(connection), paymentMethods, methodsText: paymentMethodsText(paymentMethods), paymentButtonText: paymentButtonLabel(paymentMethods), konbiniDays: KONBINI_EXPIRES_AFTER_DAYS
   };
 };

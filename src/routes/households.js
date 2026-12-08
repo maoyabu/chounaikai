@@ -1,3 +1,6 @@
+import { FeeCheckout } from '../models/feeCheckout.js';
+import { konbiniLocked } from '../lib/feePaymentMethods.js';
+import { formatJstDeadline } from '../lib/associationFee.js';
 import { handleLocationLink } from './locationLinks.js';
 import { loadMemberTags } from '../services/memberTagService.js';
 import { annualRoleYearFilter } from '../lib/annualRoleAccess.js';
@@ -240,7 +243,12 @@ householdsRouter.get('/:associationId/leader/payments', async (req, res, next) =
       AnnualOfficer.find({ association: req.params.associationId, fiscalYear, cancelledAt: null, user: { $in: userIds } }).populate('role', 'name').lean(),
       RoleAssignment.find({ association: req.params.associationId, user: { $in: userIds }, startsAt: { $lt: periodEnd }, $or: [{ endsAt: null }, { endsAt: { $gte: periodStart } }] }).populate({ path: 'role', match: { active: true }, select: 'name' }).lean()
     ]);
-    const payments = await AssociationFeePayment.find({ association: req.params.associationId, household: { $in: households.map(item => item._id) } }).sort({ fiscalYear: -1 }).lean();
+    const [payments, awaitingCheckouts] = await Promise.all([
+      AssociationFeePayment.find({ association: req.params.associationId, household: { $in: households.map(item => item._id) } }).sort({ fiscalYear: -1 }).lean(),
+      // コンビニ払いの払込票を発行済みの世帯（手動で納付済みにすると二重払いになるおそれがある）
+      FeeCheckout.find({ association: req.params.associationId, household: { $in: households.map(item => item._id) }, fiscalYear: currentYear, status: 'awaiting_payment' }).select('household status voucherExpiresAt').lean()
+    ]);
+    const awaitingByHousehold = new Map(awaitingCheckouts.filter(item => konbiniLocked(item)).map(item => [String(item.household), formatJstDeadline(item.voucherExpiresAt)]));
     const years = [...new Set([currentYear - 2, currentYear - 1, currentYear, currentYear + 1, fiscalYear, ...payments.map(item => item.fiscalYear)])].filter(year => year >= 2000 && year <= 2200).sort((a, b) => b - a);
     const rows = households.map(household => {
       const history = payments.filter(payment => String(payment.household) === String(household._id));
@@ -250,7 +258,7 @@ householdsRouter.get('/:associationId/leader/payments', async (req, res, next) =
         ...leaders.filter(item => String(item.household) === String(household._id) || householdUserIds.has(String(item.representative))).map(() => '班長'),
         ...[...officers, ...roles].filter(item => householdUserIds.has(String(item.user))).map(item => item.role?.name).filter(Boolean)
       ])];
-      return { ...household, isLinked: householdUserIds.size > 0, linkedMemberNames: [...new Set(linkedUsers.map(user => user.displayname || user.username).filter(Boolean))], roleTags, history: history.filter(payment => payment.fiscalYear < currentYear), payment: history.find(payment => payment.fiscalYear === fiscalYear), currentPayment: history.find(payment => payment.fiscalYear === currentYear) };
+      return { ...household, isLinked: householdUserIds.size > 0, linkedMemberNames: [...new Set(linkedUsers.map(user => user.displayname || user.username).filter(Boolean))], roleTags, history: history.filter(payment => payment.fiscalYear < currentYear), payment: history.find(payment => payment.fiscalYear === fiscalYear), currentPayment: history.find(payment => payment.fiscalYear === currentYear), konbiniDeadline: fiscalYear === currentYear ? awaitingByHousehold.get(String(household._id)) || '' : '' };
     });
     return res.render('leader-payments', { title: `${fiscalYear}年度 町内会費納付管理`, association, districtGroups, fiscalYear, currentYear, years, households: rows });
   } catch (error) { return next(error); }

@@ -11,6 +11,7 @@ import { AssociationMembership } from '../src/models/associationMembership.js';
 import { AnnualOfficer } from '../src/models/annualOfficer.js';
 import { RoleAssignment } from '../src/models/role.js';
 import { AnnualLeaderAssignment } from '../src/models/annualLeaderAssignment.js';
+import { FeeCheckout } from '../src/models/feeCheckout.js';
 const id = () => new mongoose.Types.ObjectId();
 const date = new Date();
 const year = date.getMonth() < 3 ? date.getFullYear() - 1 : date.getFullYear();
@@ -31,6 +32,7 @@ test('担当班の登録世帯を表示し年度別の記録を分ける', async
     return query([{ household: household._id, representative: user }]);
   });
   t.mock.method(AssociationMembership, 'find', () => query([{ household: household._id, user }]));
+  t.mock.method(FeeCheckout, 'find', () => query([]));
   t.mock.method(AnnualOfficer, 'find', filter => {
     assert.equal(filter.fiscalYear, year - 1);
     assert.equal(filter.cancelledAt, null);

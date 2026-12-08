@@ -34,3 +34,18 @@ export const dueDateEnd = dueDate => new Date(`${dueDate}T23:59:59.999+09:00`);
 export const REMINDER_DAYS_BEFORE = 7;
 export const reminderTime = dueDate => new Date(new Date(`${dueDate}T09:00:00+09:00`).getTime() - REMINDER_DAYS_BEFORE * 24 * 60 * 60 * 1000);
 export const collectionStarted = entry => Boolean(entry?.collectionStartedAt && Number(entry.amount) > 0);
+
+// コンビニ払いの払込期限などの日時を「12月15日（火）23:59」の形で表示する（日本時間）
+const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
+export const formatJstDeadline = value => {
+  const date = new Date(new Date(value).getTime() + 9 * 60 * 60 * 1000);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = n => String(n).padStart(2, '0');
+  return `${date.getUTCMonth() + 1}月${date.getUTCDate()}日（${WEEKDAYS[date.getUTCDay()]}）${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
+};
+// 払込期限の前日 9:00（日本時間）
+export const konbiniReminderTime = expiresAt => {
+  const jst = new Date(new Date(expiresAt).getTime() + 9 * 60 * 60 * 1000);
+  const day = jst.toISOString().slice(0, 10);
+  return new Date(new Date(`${day}T09:00:00+09:00`).getTime() - 24 * 60 * 60 * 1000);
+};

@@ -14,16 +14,20 @@
         <div><dt>世帯</dt><dd><%= household.displayName %></dd></div>
         <div><dt>年額</dt><dd><%= amount > 0 ? `${amount.toLocaleString('ja-JP')}円` : '未設定' %></dd></div>
         <% if (dueDate) { const m = dueDate.match(/^(\d{4})-(\d{2})-(\d{2})$/); %><div><dt>納付期限</dt><dd class="<%= overdue ? 'fee-overdue' : '' %>"><%= `${Number(m[1])}年${Number(m[2])}月${Number(m[3])}日` %><%= overdue ? '（期限を過ぎています）' : '' %></dd></div><% } %>
-        <div><dt>状況</dt><dd><span class="payment-status <%= payment?.paid ? 'is-paid' : '' %>" id="fee-payment-status"><%= payment?.paid ? '納付済み' : confirming ? '確認中' : '未納' %></span></dd></div>
-        <% if (payment?.paid && payment.paidAt) { %><div><dt>納付日</dt><dd><%= new Date(payment.paidAt).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' }) %><%= payment.method === 'stripe' ? (payment.paymentMethodType === 'paypay' ? '（PayPay）' : payment.paymentMethodType === 'card' ? '（クレジットカード）' : '（オンライン決済）') : '' %></dd></div><% } %>
+        <div><dt>状況</dt><dd><span class="payment-status <%= payment?.paid ? 'is-paid' : '' %>" id="fee-payment-status"><%= payment?.paid ? '納付済み' : awaiting ? 'コンビニ払い待ち' : confirming ? '確認中' : '未納' %></span></dd></div>
+        <% if (payment?.paid && payment.paidAt) { %><div><dt>納付日</dt><dd><%= new Date(payment.paidAt).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' }) %><%= payment.method === 'stripe' ? (({ paypay: '（PayPay）', card: '（クレジットカード）', konbini: '（コンビニ払い）' })[payment.paymentMethodType] || '（オンライン決済）') : '' %></dd></div><% } %>
       </dl>
       <% if (payment?.paid) { %>
         <p class="alert alert-success" role="status"><%= returned === 'paid' ? 'お支払いが完了しました。ありがとうございます。' : '今年度の町内会費は納付済みです。' %></p>
       <% } else if (confirming) { %>
         <p class="alert alert-success" role="status" id="fee-payment-confirming" data-status-url="/associations/<%= association._id %>/fees/status">お支払いを確認しています。この画面のまましばらくお待ちください。</p>
+      <% } else if (awaiting) { %>
+        <div class="alert alert-success fee-konbini-awaiting" role="status"><p><strong>コンビニでのお支払いを受け付けています。</strong></p><p>お支払い期限：<strong><%= awaiting.deadlineText %></strong></p><p>ファミリーマート・ローソン・ミニストップ・セイコーマートでお支払いください。お支払い後、この画面の表示が「納付済み」に変わります（反映まで少し時間がかかることがあります）。</p></div>
+        <% if (awaiting.voucherUrl) { %><a class="button button-primary button-wide" href="<%= awaiting.voucherUrl %>" target="_blank" rel="noopener noreferrer">払込票を表示</a><% } %>
+        <p class="help-text">払込票の期限が過ぎるまで、ほかの方法ではお支払いいただけません（二重払いを防ぐため）。期限が過ぎると、もう一度お手続きできます。</p>
       <% } else if (canPay) { %>
-        <form method="post" action="/associations/<%= association._id %>/fees/checkout"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><% const methodNames = paymentMethods.map(item => ({ card: 'クレジットカード', paypay: 'PayPay' })[item]).join('・'); %><button class="button button-primary button-wide"><%= methodNames %>で支払う</button></form>
-        <p class="help-text">Stripe（決済サービス）のお支払い画面に移動し、そこでお支払い方法を選びます。<%= paymentMethods.includes('paypay') ? 'PayPayの場合、スマートフォンではPayPayアプリが開き、パソコンではQRコードが表示されます。' : '' %>カード情報などは、このシステムには保存されません。</p>
+        <form method="post" action="/associations/<%= association._id %>/fees/checkout"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="button button-primary button-wide"><%= paymentButtonText %></button></form>
+        <p class="help-text">Stripe（決済サービス）のお支払い画面に移動し、そこでお支払い方法を選びます。<%= paymentMethods.includes('paypay') ? 'PayPayの場合、スマートフォンではPayPayアプリが開き、パソコンではQRコードが表示されます。' : '' %><%= paymentMethods.includes('konbini') ? 'コンビニ払いの場合は払込票が表示され、7日以内（最終日の23:59まで）にお店で支払います。払込票の期限まで、ほかの方法では支払えなくなります。' : '' %>カード情報などは、このシステムには保存されません。</p>
       <% } else if (!collectionStarted) { %>
         <p>今年度の町内会費の納入はまだ始まっていません。町内会からのお知らせをお待ちください。</p>
       <% } else if (!onlineEnabled) { %>
