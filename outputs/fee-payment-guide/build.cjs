@@ -39,6 +39,8 @@ pres.defineSlideMaster({
     { placeholder: { options: { name: 'body', type: 'body', x: M, y: 4.0, w: W - 2 * M, h: 1.2, fontSize: 20, color: COL.greenSoft, valign: 'top', margin: 0 }, text: '' } }
   ]
 });
+// 締めのページ用。プレースホルダーを持たない濃い背景だけのレイアウト
+pres.defineSlideMaster({ title: 'DARK', background: { color: COL.green }, objects: [] });
 pres.defineSlideMaster({
   title: 'CONTENT', background: { color: COL.white },
   margin: [0.5, 0.6, 0.7, 0.6],
@@ -110,22 +112,22 @@ const content = (section, title) => { const s = pres.addSlide({ masterName: 'CON
       txt(s, label, { x: x + 0.3, y: y + 1.05, w: cw - 0.6, h: 0.65, fontSize: 16, bold: true });
       txt(s, `作業する場所：${where}`, { x: x + 0.3, y: y + 1.7, w: cw - 0.6, h: 0.3, fontSize: 12, color: where === 'Stripe' ? COL.orange : COL.green, bold: true });
     }
-    txt(s, 'PayPayを使う場合は、このあとSTEP 7〜9に進みます（任意）。お金は町内会のStripeアカウントから町内会の口座へ直接入金され、まちの伝言板がお金を預かることはありません。', { x: M, y: 6.35, w: W - 2 * M, h: 0.6, fontSize: 13, color: COL.muted });
+    txt(s, 'PayPayはSTEP 7〜9、コンビニ払いはSTEP 10〜11で追加できます（どちらも任意）。班長による現金での集金も、これまでどおり併用できます。お金は町内会の口座へ直接入金され、まちの伝言板が預かることはありません。', { x: M, y: 6.35, w: W - 2 * M, h: 0.6, fontSize: 13, color: COL.muted });
   }
 
   {
     const s = content('はじめに', 'かかる費用はStripeの決済手数料だけです');
-    const stats = [['0円', '初期費用'], ['0円', '月額費用'], ['3.6%', 'カード決済1件ごとの手数料'], ['0円', 'まちの伝言板の運営手数料']];
-    const sw = 2.8, gap = 0.33;
-    stats.forEach(([v, l], i) => {
+    // 決済手数料（1件ごと）は支払い方法で違うので、3つを並べて濃い色で示す
+    const stats = [['0円', '初期費用・月額費用', false], ['3.6%', 'クレジットカード\n（1件ごと）', true], ['3.98%', 'PayPay\n（1件ごと）', true], ['3.6%', 'コンビニ払い\n（1件ごと・最低120円）', true], ['0円', 'まちの伝言板の\n運営手数料', false]];
+    const gap = 0.25, sw = (W - 2 * M - 4 * gap) / 5;
+    stats.forEach(([v, l, fee], i) => {
       const x = M + i * (sw + gap);
-      card(s, x, 1.6, sw, 2.1, { fill: i === 2 ? COL.green : COL.greenSoft, line: false });
-      txt(s, v, { x, y: 1.85, w: sw, h: 1.0, fontSize: 54, bold: true, align: 'center', color: i === 2 ? COL.white : COL.green });
-      txt(s, l, { x: x + 0.2, y: 2.95, w: sw - 0.4, h: 0.6, fontSize: 14, align: 'center', color: i === 2 ? COL.white : COL.ink });
+      card(s, x, 1.6, sw, 2.1, { fill: fee ? COL.green : COL.greenSoft, line: false });
+      txt(s, v, { x, y: 1.8, w: sw, h: 0.95, fontSize: 44, bold: true, align: 'center', valign: 'middle', color: fee ? COL.white : COL.green });
+      txt(s, l, { x: x + 0.12, y: 2.85, w: sw - 0.24, h: 0.7, fontSize: 14, align: 'center', color: fee ? COL.white : COL.ink });
     });
-    txt(s, '例：年額3,300円の会費なら、手数料は1世帯あたり約119円です。', { x: M, y: 4.05, w: W - 2 * M, h: 0.45, fontSize: 18, bold: true, color: COL.green });
+    txt(s, '例：年額3,300円の会費なら、1世帯あたりの手数料はカード約119円・PayPay約131円・コンビニ120円です。', { x: M, y: 4.05, w: W - 2 * M, h: 0.45, fontSize: 16, bold: true, color: COL.green });
     txt(s, bullets([
-      'PayPayを追加した場合、PayPayでの支払いの手数料は3.98%です。',
       '町内会の口座への入金は無料です（即時入金を使う場合だけ1%かかります）。',
       '返金しても、元の決済手数料は戻りません。',
       '不審な請求の申し立て（チャージバック）があった場合は、1件1,500円かかります。',
@@ -337,6 +339,55 @@ const content = (section, title) => { const s = pres.addSlide({ masterName: 'CON
     txt(s, '決済の直後は「確認中」と表示されることがあります。数十秒ほどで自動的に「納付済」に変わります。', { x: M, y: 6.0, w: W - 2 * M, h: 0.5, fontSize: 13, color: COL.muted });
   }
 
+  // ================= 現金での集金（これまでどおり） =================
+  pres.addSection({ title: '現金での集金' });
+  {
+    const s = content('現金での集金', '班長が現金で集める場合は、これまでどおりです');
+    txt(s, 'オンライン決済を使う町内会でも、班長が現金で集める方法はそのまま使えます。現金の受け渡しはこれまでどおりで、受け取ったあとに班長メニューで「納付済」にするだけです。', { x: M, y: 1.5, w: W - 2 * M, h: 0.75, fontSize: 15 });
+    const steps = [
+      ['FaHandHoldingUsd', '現金を受け取る', '住民からの受け取り方は、これまでどおり'],
+      ['FaClipboardList', '班長メニューを開く', '「班長メニュー」→「町内会費納付管理」'],
+      ['FaToggleOn', '納付済みにする', '世帯を開き、今年度のスイッチをオンにする'],
+      ['FaHome', 'ホームが青に変わる', '住民のボタンが「納付済」になる']
+    ];
+    const cw = 2.85, gap = 0.27, y = 2.55, ch = 2.55;
+    for (let i = 0; i < steps.length; i++) {
+      const [ic, h, d] = steps[i];
+      const x = M + i * (cw + gap);
+      card(s, x, y, cw, ch, { shadow: true });
+      circleNum(s, x + 0.25, y + 0.25, 0.5, i + 1, COL.green, COL.white, 15);
+      await iconCircle(s, x + cw - 0.95, y + 0.2, 0.7, ic);
+      txt(s, h, { x: x + 0.25, y: y + 1.05, w: cw - 0.5, h: 0.45, fontSize: 17, bold: true });
+      txt(s, d, { x: x + 0.25, y: y + 1.55, w: cw - 0.5, h: 0.9, fontSize: 14, color: COL.muted });
+      if (i < steps.length - 1) s.addShape(pres.shapes.RIGHT_ARROW, { x: x + cw + 0.02, y: y + 1.1, w: 0.23, h: 0.3, fill: { color: COL.green }, line: { type: 'none' }, objectName: 'arrow' });
+    }
+    card(s, M, 5.45, W - 2 * M, 1.15, { fill: COL.greenSoft, line: false });
+    txt(s, [
+      { text: '集めた現金の扱い　', options: { bold: true, color: COL.green } },
+      { text: '会計担当への引き渡し、領収の方法、記録のつけ方は、これまでどおり町内会のやり方で行ってください。まちの伝言板で変わるのは、納付済みの記録をつける場所だけです。' }
+    ], { x: M + 0.35, y: 5.55, w: W - 2 * M - 0.7, h: 0.95, fontSize: 14, valign: 'middle' });
+  }
+
+  {
+    const s = content('現金での集金', '班長メニューで納付済みにするときの注意');
+    const cards = [
+      ['FaCalendarCheck', '変更できるのは今年度だけ', '過去の年度は、納付履歴を見ることだけができます。担当している班の世帯だけが表示されます。'],
+      ['FaUndo', '間違えたら元に戻せる', '現金で納付済みにした世帯は、スイッチをオフにすると「未納」に戻せます。'],
+      ['FaLock', 'オンライン納付の世帯は変更できない', 'カード・PayPay・コンビニで納付された世帯は、班長メニューでは変更できません。取り消すときは、町内会管理者がStripeで返金します。'],
+      ['FaStore', 'コンビニ払い待ちの世帯は確認が出る', '払込票を発行済みの世帯から現金を受け取ったら、「コンビニでは払わないでください」と伝えてから納付済みにします。']
+    ];
+    const cw = 5.9, ch = 1.95, gx = 0.33, gy = 0.3;
+    for (let i = 0; i < cards.length; i++) {
+      const [ic, h, d] = cards[i];
+      const x = M + (i % 2) * (cw + gx), y = 1.55 + Math.floor(i / 2) * (ch + gy);
+      card(s, x, y, cw, ch, { fill: i < 2 ? COL.greenSoft : COL.white, line: i < 2 ? false : undefined, shadow: i >= 2 });
+      await iconCircle(s, x + 0.3, y + 0.3, 0.7, ic, i < 2 ? COL.white : COL.greenSoft, i === 3 ? HEX.orange : HEX.green);
+      txt(s, h, { x: x + 1.2, y: y + 0.3, w: cw - 1.5, h: 0.45, fontSize: 17, bold: true });
+      txt(s, d, { x: x + 1.2, y: y + 0.8, w: cw - 1.5, h: 1.05, fontSize: 14, color: COL.muted });
+    }
+    txt(s, 'オンライン決済を使わない町内会でも、「年度設定」で年額と納付期限を保存して納入を開始すれば、住民へのお知らせとホームのボタンが使えます（Stripeの準備は不要です）。', { x: M, y: 6.15, w: W - 2 * M, h: 0.65, fontSize: 13, color: COL.muted });
+  }
+
   // ================= PayPay（任意） =================
   pres.addSection({ title: 'PayPay（任意）' });
   {
@@ -455,6 +506,102 @@ const content = (section, title) => { const s = pres.addSlide({ masterName: 'CON
     txt(s, 'PayPayの決済はその場で確定するので、ホームのボタンもすぐに青の「納付済」になります。班長メニューには「PayPay」と表示されます。', { x: M, y: 6.3, w: W - 2 * M, h: 0.5, fontSize: 13, color: COL.muted });
   }
 
+  // ================= コンビニ払い（任意） =================
+  pres.addSection({ title: 'コンビニ払い（任意）' });
+  {
+    const s = content('コンビニ払い（任意）', 'コンビニ払いは、2つのステップで追加できます');
+    txt(s, 'カードもPayPayも使わない世帯が、近くのコンビニで町内会費を払えるようになります。PayPayのような審査や公開ページは必要ありません。', { x: M, y: 1.5, w: W - 2 * M, h: 0.7, fontSize: 15 });
+    const steps = [
+      ['STEP 10', 'Stripeでコンビニ払いを有効にする', 'Stripe', 'FaStore'],
+      ['STEP 11', 'まちの伝言板でコンビニ払いをオンにする', 'まちの伝言板', 'FaToggleOn']
+    ];
+    const cw = 5.75, gap = 0.6, y = 2.4, ch = 1.6;
+    for (let i = 0; i < steps.length; i++) {
+      const [n, label, where, ic] = steps[i];
+      const x = M + i * (cw + gap);
+      card(s, x, y, cw, ch, { shadow: true });
+      circleNum(s, x + 0.3, y + 0.3, 0.6, 10 + i, COL.green, COL.white, 16);
+      s.addImage({ data: await icon(ic, HEX.green), x: x + cw - 0.8, y: y + 0.35, w: 0.5, h: 0.5, altText: label });
+      txt(s, n, { x: x + 1.05, y: y + 0.42, w: 1.6, h: 0.4, fontSize: 13, bold: true, color: COL.muted });
+      txt(s, label, { x: x + 0.3, y: y + 1.0, w: cw - 0.6, h: 0.4, fontSize: 16, bold: true });
+      if (i < steps.length - 1) s.addShape(pres.shapes.RIGHT_ARROW, { x: x + cw + 0.15, y: y + 0.65, w: 0.3, h: 0.35, fill: { color: COL.green }, line: { type: 'none' }, objectName: 'arrow' });
+    }
+    s.addTable([
+      [{ text: 'コンビニ払いの条件', options: { bold: true, color: HEX.white, fill: { color: HEX.green } } }, { text: '内容', options: { bold: true, color: HEX.white, fill: { color: HEX.green } } }],
+      [{ text: '決済1件ごとの手数料', options: { bold: true } }, '3.6%、ただし最低120円（年額3,300円なら120円）'],
+      [{ text: '払込期限', options: { bold: true } }, '手続きから7日後の23:59まで'],
+      [{ text: '返金', options: { bold: true } }, '1件275円。Stripeが住民にメールで口座を尋ねてから振り込む'],
+      [{ text: '使えない年度', options: { bold: true } }, '年額が120円未満の年度（自動で選択肢から外れます）']
+    ], { x: M, y: 4.3, w: W - 2 * M, colW: [3.4, W - 2 * M - 3.4], fontSize: 13, color: HEX.ink, border: { type: 'solid', pt: 0.75, color: HEX.line }, valign: 'middle', margin: [4, 10, 4, 10], rowH: 0.44 });
+  }
+
+  {
+    const s = content('コンビニ払い（任意）', 'STEP 10・11 ｜ コンビニ払いを有効にしてオンにする');
+    const cols = [
+      ['STEP 10 ｜ Stripe', ['「設定」→「決済手段」を開く', '「コンビニ」を選んで有効にする', 'Stripeの確認がある場合は、終わるまで待つ']],
+      ['STEP 11 ｜ まちの伝言板', ['「オンライン決済設定」の「3. 支払い方法」を開く', '「コンビニ払い」にチェックを入れる', '「支払い方法を保存」を押す（使えるかを自動で確認）']]
+    ];
+    const cw = 5.9, gap = 0.33;
+    cols.forEach(([h, items], i) => {
+      const x = M + i * (cw + gap);
+      card(s, x, 1.55, cw, 3.4, { fill: COL.greenSoft, line: false });
+      txt(s, h, { x: x + 0.35, y: 1.8, w: cw - 0.7, h: 0.45, fontSize: 18, bold: true, color: i ? COL.green : COL.orange });
+      items.forEach((t, j) => { const y = 2.5 + j * 0.78; circleNum(s, x + 0.35, y, 0.45, j + 1, COL.green, COL.white, 13); txt(s, t, { x: x + 1.0, y: y + 0.04, w: cw - 1.3, h: 0.7, fontSize: 15 }); });
+    });
+    txt(s, '保存すると、住民の支払いボタンが「クレジットカード・PayPay・コンビニで支払う」などに変わります。', { x: M, y: 5.25, w: W - 2 * M, h: 0.45, fontSize: 15, bold: true });
+    txt(s, '「Stripeでコンビニ払いがまだ使える状態になっていません」と出た場合は、STEP 10が終わっていません。Stripeのキーを登録し直した場合は、支払い方法がカードだけに戻るので、もう一度オンにしてください。', { x: M, y: 5.8, w: W - 2 * M, h: 0.8, fontSize: 13, color: COL.muted });
+  }
+
+  {
+    const s = content('コンビニ払い（任意）', '住民は払込票を受け取り、7日以内にお店で払います');
+    const flow = [
+      ['FaHandPointer', '「…コンビニで支払う」を押し、Stripeの画面で「コンビニ」を選ぶ'],
+      ['FaReceipt', '払込票が表示される（印刷・画面の保存ができる）'],
+      ['FaStore', 'ファミリーマート・ローソン・ミニストップ・セイコーマートで支払う'],
+      ['FaCheckCircle', '支払いが反映されると「納付済み」になる']
+    ];
+    for (let i = 0; i < flow.length; i++) {
+      const [ic, t] = flow[i];
+      const y = 1.55 + i * 1.0;
+      await iconCircle(s, M, y, 0.7, ic);
+      txt(s, t, { x: M + 0.95, y: y + 0.08, w: 6.0, h: 0.75, fontSize: 15 });
+    }
+    const x = 8.0, w = W - M - x;
+    txt(s, '支払い待ちのあいだ', { x, y: 1.55, w, h: 0.4, fontSize: 16, bold: true, color: COL.green });
+    s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y: 2.05, w: 3.0, h: 1.05, rectRadius: 0.12, fill: { color: COL.red }, line: { type: 'none' }, objectName: 'home-button' });
+    txt(s, '2026年度町内会費\nコンビニ払い待ち', { x, y: 2.05, w: 3.0, h: 1.05, fontSize: 16, bold: true, color: COL.white, align: 'center', valign: 'middle' });
+    txt(s, bullets([
+      '支払い画面の「払込票を表示」で、いつでも払込票を開けます',
+      '期限の前日9時に、お知らせが届きます',
+      '期限が過ぎるまで、ほかの方法では払えません（二重払いを防ぐため）',
+      '期限が過ぎたら、もう一度手続きできます'
+    ]), { x, y: 3.3, w, h: 2.9, fontSize: 14 });
+    txt(s, '払込番号は、まちの伝言板には保存されません。払込票はStripeのページで表示されます。', { x: M, y: 6.3, w: W - 2 * M, h: 0.45, fontSize: 13, color: COL.muted });
+  }
+
+  {
+    const s = content('コンビニ払い（任意）', '支払い待ちの世帯と二重払いに気をつける');
+    const cards = [
+      ['FaClipboardList', '班長メニュー', '支払い待ちの世帯には「コンビニ払い待ち（期限）」と表示されます。その世帯を手動で「納付済」にしようとすると、確認が出ます。'],
+      ['FaMoneyBillWave', '現金で受け取ったとき', '支払い待ちの世帯から現金で受け取った場合は、住民に「コンビニでは払わないでください」と伝えてください。'],
+      ['FaExclamationTriangle', '二重に払われたとき', '町内会管理者に「二重に納付されました」と通知が届きます。Stripeの「支払い」から、どちらかを返金してください。']
+    ];
+    const cw = 3.8, gap = 0.37;
+    for (let i = 0; i < cards.length; i++) {
+      const [ic, h, d] = cards[i];
+      const x = M + i * (cw + gap);
+      card(s, x, 1.55, cw, 3.65, { shadow: true });
+      await iconCircle(s, x + 0.35, 1.85, 0.8, ic, COL.greenSoft, i === 2 ? HEX.orange : HEX.green);
+      txt(s, h, { x: x + 0.35, y: 2.85, w: cw - 0.7, h: 0.45, fontSize: 18, bold: true });
+      txt(s, d, { x: x + 0.35, y: 3.4, w: cw - 0.7, h: 1.7, fontSize: 14, color: COL.muted });
+    }
+    card(s, M, 5.5, W - 2 * M, 1.1, { fill: COL.greenSoft, line: false });
+    txt(s, [
+      { text: '返金のコツ　', options: { bold: true, color: COL.green } },
+      { text: 'コンビニ払いの返金は275円かかり、住民の口座確認も必要です。カードやPayPayの方を返金しても、まちの伝言板では納付済みのまま残ります。' }
+    ], { x: M + 0.35, y: 5.6, w: W - 2 * M - 0.7, h: 0.9, fontSize: 14, valign: 'middle' });
+  }
+
   // ================= 運用 =================
   pres.addSection({ title: '運用' });
   {
@@ -468,16 +615,16 @@ const content = (section, title) => { const s = pres.addSlide({ masterName: 'CON
     txt(s, '未納のとき', { x: M, y: 3.2, w: 3.0, h: 0.35, fontSize: 13, align: 'center', color: COL.muted });
     btn(M + 3.4, 2.05, COL.blue, '2026年度町内会費', '納付済');
     txt(s, 'オンラインでも現金でも、納付済になると青', { x: M + 3.2, y: 3.2, w: 3.4, h: 0.35, fontSize: 13, align: 'center', color: COL.muted });
-    txt(s, 'ボタンは、納入を開始した年度に、世帯台帳に登録されている世帯の会員にだけ表示されます。', { x: M, y: 3.8, w: 6.4, h: 0.8, fontSize: 13, color: COL.muted });
+    txt(s, 'ボタンは、納入を開始した年度に、世帯台帳に登録されている世帯の会員にだけ表示されます。コンビニ払いの支払い待ちのあいだは、2行目が「コンビニ払い待ち」になります。', { x: M, y: 3.8, w: 6.4, h: 1.1, fontSize: 13, color: COL.muted });
     const x = 7.6, w = W - M - x;
     txt(s, '支払いの流れ', { x, y: 1.5, w, h: 0.4, fontSize: 16, bold: true, color: COL.green });
-    const flow = ['ホームのボタンを押す', '支払い画面で年額・納付期限を確認', '支払いボタン（「クレジットカードで支払う」など）を押す', 'Stripeの画面でカード情報を入力', '完了すると「納付済み」になる'];
+    const flow = ['ホームのボタンを押す', '支払い画面で年額・納付期限を確認', '支払いボタン（「クレジットカードで支払う」など）を押す', 'Stripeの画面で支払い方法を選んで手続き', '完了すると「納付済み」になる'];
     flow.forEach((t, i) => {
       const y = 2.05 + i * 0.88;
       circleNum(s, x, y, 0.5, i + 1, COL.green, COL.white, 14);
       txt(s, t, { x: x + 0.7, y: y + 0.08, w: w - 0.7, h: 0.5, fontSize: 15 });
     });
-    txt(s, 'カード情報はStripeの画面で入力され、まちの伝言板には保存されません。', { x: M, y: 6.3, w: W - 2 * M, h: 0.4, fontSize: 13, color: COL.muted });
+    txt(s, 'カード情報などはStripeの画面で入力され、まちの伝言板には保存されません。', { x: M, y: 6.3, w: W - 2 * M, h: 0.4, fontSize: 13, color: COL.muted });
   }
 
   {
@@ -486,14 +633,15 @@ const content = (section, title) => { const s = pres.addSlide({ masterName: 'CON
       ['会費を現金で受け取った', '班長メニューで、その世帯を「納付済」にします。住民のホームのボタンも青になります。'],
       ['オンラインの納付を取り消したい', 'Stripeのダッシュボードの「支払い」から返金します。全額を返金すると、まちの伝言板でも自動的に「未納」に戻ります。'],
       ['班長メニューで変更できない', 'オンラインで納付された世帯は、班長メニューからは変更できません。取り消すときは返金してください。'],
-      ['PayPayの支払いを返金したい', 'カードと同じくStripeの「支払い」から返金します。PayPayは支払いから365日以内に限られます。'],
+      ['PayPay・コンビニ払いを返金したい', 'カードと同じくStripeの「支払い」から返金します。PayPayは365日以内に限られ、コンビニ払いは1件275円かかります。'],
+      ['支払い待ちの世帯から現金を受け取った', '住民にコンビニでは払わないよう伝えてから、班長メニューで「納付済」にします。'],
       ['入金を確認したい', 'Stripeの「残高」→「入金」で、口座に入金される予定日と金額を確認できます。'],
       ['翌年度になった', '4月以降に「年度設定」で新しい年度の年額と期限を保存し、改めて納入を開始します。']
     ];
     s.addTable([
       [{ text: 'こんなとき', options: { bold: true, color: HEX.white, fill: { color: HEX.green } } }, { text: 'やること', options: { bold: true, color: HEX.white, fill: { color: HEX.green } } }],
       ...rows.map(([a, b]) => [{ text: a, options: { bold: true } }, b])
-    ], { x: M, y: 1.5, w: W - 2 * M, colW: [3.6, W - 2 * M - 3.6], fontSize: 14, color: HEX.ink, border: { type: 'solid', pt: 0.75, color: HEX.line }, valign: 'middle', margin: [6, 10, 6, 10], rowH: [0.45, 0.75, 0.75, 0.75, 0.75, 0.75, 0.75] });
+    ], { x: M, y: 1.5, w: W - 2 * M, colW: [3.6, W - 2 * M - 3.6], fontSize: 13, color: HEX.ink, border: { type: 'solid', pt: 0.75, color: HEX.line }, valign: 'middle', margin: [6, 10, 6, 10], rowH: [0.42, 0.66, 0.66, 0.66, 0.66, 0.66, 0.66, 0.66] });
   }
 
   {
@@ -526,18 +674,19 @@ const content = (section, title) => { const s = pres.addSlide({ masterName: 'CON
       ['「制限付きキーの権限が不足しています」と表示される', 'STEP 3の4項目の権限を確認し、キーを作り直して登録します。'],
       ['住民の支払い画面に支払いボタンが出ない', '「住民の支払いを受け付ける」がオンか、納入を開始したか、年額が設定されているかを確認します。'],
       ['住民のホームにボタンが出ない', 'その住民の世帯が世帯台帳に登録され、会員と紐付いているかを班長メニューで確認します。'],
-      ['PayPayをオンにできない', 'PayPayの審査がまだ終わっていません。Stripeの「設定」→「決済手段」で状態を確認します。'],
+      ['PayPay・コンビニ払いをオンにできない', 'Stripeでの審査や有効化が終わっていません。Stripeの「設定」→「決済手段」で状態を確認します。'],
+      ['住民が「ほかの方法で払えない」と言う', 'コンビニ払いの払込票が有効なあいだは、二重払いを防ぐため払えません。期限が過ぎれば手続きできます。'],
       ['口座に入金されない', '入金スケジュールが「手動」のままか、Stripeの名前と口座のカナ名義が違っていないかを確認します。'],
       ['支払ったのに「未納」のまま', '少し待ってから画面を開き直します。変わらない場合は、Stripeの「支払い」を確認し、システム管理者に連絡してください。']
     ];
     s.addTable([
       [{ text: '症状', options: { bold: true, color: HEX.white, fill: { color: HEX.green } } }, { text: '確認すること・対処', options: { bold: true, color: HEX.white, fill: { color: HEX.green } } }],
       ...rows.map(([a, b]) => [{ text: a, options: { bold: true } }, b])
-    ], { x: M, y: 1.5, w: W - 2 * M, colW: [4.6, W - 2 * M - 4.6], fontSize: 13, color: HEX.ink, border: { type: 'solid', pt: 0.75, color: HEX.line }, valign: 'middle', margin: [5, 10, 5, 10], rowH: [0.42, 0.68, 0.68, 0.68, 0.68, 0.68, 0.68, 0.68] });
+    ], { x: M, y: 1.5, w: W - 2 * M, colW: [4.6, W - 2 * M - 4.6], fontSize: 13, color: HEX.ink, border: { type: 'solid', pt: 0.75, color: HEX.line }, valign: 'middle', margin: [5, 10, 5, 10], rowH: [0.4, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6] });
   }
 
   {
-    const s = pres.addSlide({ masterName: 'COVER', sectionTitle: '運用' });
+    const s = pres.addSlide({ masterName: 'DARK', sectionTitle: '運用' });
     txt(s, '導入チェックリスト', { x: M, y: 0.5, w: W - 2 * M, h: 0.8, fontSize: 34, bold: true, color: COL.white });
     const items = [
       'Stripeの事業名・代表者名が、通帳のカナ名義と一致している',
@@ -549,7 +698,7 @@ const content = (section, title) => { const s = pres.addSlide({ masterName: 'CON
       '「住民の支払いを受け付ける」をオンにした',
       '年度の年額と納付期限を保存し、納入を開始した',
       '役員の世帯の支払いで、Stripe・班長メニュー・ホームの表示を確認した',
-      '（PayPayを使う場合）公開ページを公開し、PayPayの審査が終わってからPayPayをオンにした'
+      '（PayPay・コンビニ払いを使う場合）Stripeで有効にしてから、まちの伝言板でオンにした'
     ];
     const box = await icon('FaRegSquare', HEX.greenSoft);
     items.forEach((t, i) => {
