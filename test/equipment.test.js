@@ -103,10 +103,15 @@ test('notification ledger and recipients commit together and duplicate key is ha
   t.mock.method(RoleAssignment, 'find', () => ({ distinct: async () => [manager] }));
   t.mock.method(AnnualOfficer, 'find', () => ({ distinct: async () => [user, user] }));
   t.mock.method(AssociationMembership, 'find', filter => { assert.equal(filter.status, 'active'); return { distinct: async () => [user, manager] }; });
-  t.mock.method(mongoose.connection, 'transaction', async callback => callback('session'));
+  // 本番（レプリカセット）ではトランザクションで記録と通知をまとめて保存する
+  const session = { withTransaction: async callback => callback(), endSession: async () => {} };
+  const previousDb = Object.getOwnPropertyDescriptor(mongoose.connection, 'db');
+  Object.defineProperty(mongoose.connection, 'db', { configurable: true, writable: true, value: { admin: () => ({ command: async () => ({ setName: 'rs0' }) }) } });
+  t.after(() => { delete mongoose.connection.db; if (previousDb) Object.defineProperty(mongoose.connection, 'db', previousDb); });
+  t.mock.method(mongoose, 'startSession', async () => session);
   let reminders = 0, notices = [];
   t.mock.method(EquipmentReminder, 'create', async () => { reminders++; if (reminders > 1) throw Object.assign(new Error('duplicate'), { code: 11000 }); });
-  t.mock.method(Notification, 'insertMany', async (records, options) => { assert.equal(options.session, 'session'); notices.push(...records); });
+  t.mock.method(Notification, 'insertMany', async (records, options) => { assert.equal(options.session, session); notices.push(...records); });
   const input = { associationId: association, key: 'inventory:period', type: 'equipment_inventory', title: '棚卸し', body: '確認してください' };
   await equipmentOfficerNotice(input); await equipmentOfficerNotice(input);
   assert.equal(notices.length, 2); assert.equal(notices[0].type, 'equipment_inventory');

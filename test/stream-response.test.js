@@ -24,6 +24,22 @@ test('送信中に利用者が接続を閉じてもエラーにしない', async
   assert.equal(result, 'ok');
 });
 
+test('ファイルの取得中に接続が閉じられていても、後から取得元が失敗してサーバーが落ちない', async () => {
+  let fail;
+  const body = new ReadableStream({ start(controller) { fail = () => controller.error(new DOMException('The operation was aborted due to timeout', 'TimeoutError')); } });
+  const res = new http.ServerResponse(new http.IncomingMessage(null));
+  res.destroy();
+  const uncaught = [];
+  const onUncaught = error => uncaught.push(error);
+  process.on('uncaughtException', onUncaught);
+  try {
+    await streamToResponse(body, res);
+    fail();
+    await new Promise(resolve => setTimeout(resolve, 20));
+  } finally { process.off('uncaughtException', onUncaught); }
+  assert.deepEqual(uncaught, []);
+});
+
 test('送信前に取得元でエラーが起きた場合は、呼び出し元にエラーを返す', async () => {
   const failing = new ReadableStream({ start(controller) { controller.error(new Error('upstream failed')); } });
   const res = new http.ServerResponse(new http.IncomingMessage(null));

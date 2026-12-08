@@ -9,6 +9,7 @@ import { AnnualOfficer } from '../models/annualOfficer.js';
 import { RoleDefinition, RoleAssignment } from '../models/role.js';
 import { Notification } from '../models/notification.js';
 import { loadQuestionBoxAccess } from './questionBoxService.js';
+import { runWithOptionalTransaction } from './associationService.js';
 
 export const equipmentError = (message, status = 400) => Object.assign(new Error(message), { status });
 export const checkedEquipmentId = value => { if (!mongoose.isValidObjectId(value)) throw equipmentError('設備・備品を確認できません。', 404); return value; };
@@ -172,10 +173,13 @@ export const equipmentOfficerNotice = async ({ associationId, key, type, title, 
   const [officers, managers] = await Promise.all([AnnualOfficer.find({ association: associationId, fiscalYear: annualRoleYearFilter(now), cancelledAt: null }).distinct('user'), RoleAssignment.find({ association: associationId, role: { $in: roles }, startsAt: { $lte: now }, $or: [{ endsAt: null }, { endsAt: { $gte: now } }] }).distinct('user')]);
   const recipients = await AssociationMembership.find({ association: associationId, status: 'active', user: { $in: [...officers, ...managers].filter(Boolean) } }).distinct('user');
   if (!recipients.length) return;
-  try { await mongoose.connection.transaction(async session => {
-    await EquipmentReminder.create([{ key, association: associationId }], { session });
-    await Notification.insertMany(recipients.map(recipient => ({ association: associationId, recipient, type, title, body, relatedType: 'AssociationEquipment', relatedId })), { session });
-  }); } catch (error) { if (error.code !== 11000) throw error; }
+  // 開発環境の単体 MongoDB はトランザクションを使えないため、使えないときは記録を消して元に戻す
+  try {
+    await runWithOptionalTransaction(async session => {
+      await EquipmentReminder.create([{ key, association: associationId }], session ? { session } : {});
+      await Notification.insertMany(recipients.map(recipient => ({ association: associationId, recipient, type, title, body, relatedType: 'AssociationEquipment', relatedId })), session ? { session } : {});
+    }, () => EquipmentReminder.deleteOne({ key }));
+  } catch (error) { if (error.code !== 11000) throw error; }
 };
 export const runEquipmentReminders = async (now = new Date()) => {
   const today = japanDate(now);
