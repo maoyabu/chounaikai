@@ -5,6 +5,8 @@ import { PasskeyAccount, PasskeyCredential, PasskeyFlow } from '../models/passke
 import { MfaCredential, MfaEvent } from '../models/mfaCredential.js';
 import { PrivacyAccessLog } from '../models/privacyAccessLog.js';
 import { SiteSecuritySettings } from '../models/siteSecuritySettings.js';
+import { StripeConnection } from '../models/stripeConnection.js';
+import { FeeCheckout, StripeWebhookEvent } from '../models/feeCheckout.js';
 import { mongoSecurityOptions } from '../config/security.js';
 import { RATE_LIMIT_COLLECTION } from '../middleware/authRateLimit.js';
 import { Household, HouseholdMember } from '../models/organization.js';
@@ -62,9 +64,10 @@ export const connectDatabase = async (mongoUri, nodeEnv = 'development', mongoOp
   // Existing installations may still have a non-sparse unique index, which
   // treats every unregistered household's null representative as a duplicate.
   await ensureHouseholdRepresentativeIndex();
-  // Create MFA, privacy audit and equipment collections/indexes even when
-  // production disables automatic indexes.
-  const indexedModels = [LineIdentity, LineFlow, PasskeyAccount, PasskeyCredential, PasskeyFlow, MfaCredential, MfaEvent, PrivacyAccessLog, SiteSecuritySettings, AssociationEquipment, EquipmentSettings, EquipmentInventory, EquipmentLoan, EquipmentPurchase, EquipmentReminder];
+  // Create MFA, privacy audit, equipment and online fee payment collections/indexes
+  // even when production disables automatic indexes. Stripe webhook idempotency
+  // and the one-open-checkout rule depend on these unique indexes.
+  const indexedModels = [LineIdentity, LineFlow, PasskeyAccount, PasskeyCredential, PasskeyFlow, MfaCredential, MfaEvent, PrivacyAccessLog, SiteSecuritySettings, AssociationEquipment, EquipmentSettings, EquipmentInventory, EquipmentLoan, EquipmentPurchase, EquipmentReminder, StripeConnection, FeeCheckout, StripeWebhookEvent];
   for (const model of indexedModels) {
     await model.createCollection();
     await model.createIndexes();
