@@ -2136,3 +2136,16 @@ h1, h2, h3, h4, h5, h6,
 .fee-overdue { color: var(--danger); }
 .annual-fee-start { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
 .annual-fee-start h3 { margin: 0 0 .5rem; }
+/* 町内会費: 支払い方法・公開ページ（会費のご案内・特定商取引法に基づく表記） */
+.payment-settings-page .checkbox-label { display: flex; align-items: center; gap: .6rem; font-weight: 700; }
+.payment-settings-page .checkbox-label input[type="checkbox"] { width: 1.1rem; height: 1.1rem; margin: 0; padding: 0; accent-color: var(--green); }
+.fee-disclosure-links { margin: .75rem 0; padding-left: 1.2rem; overflow-wrap: anywhere; }
+.fee-disclosure-form { max-width: 560px; }
+.fee-guide-steps { margin: 0 0 1.25rem; padding-left: 1.4rem; line-height: 1.8; }
+.fee-legal-list { display: grid; gap: 0; margin: 0; }
+.fee-legal-list div { display: grid; grid-template-columns: 12rem 1fr; gap: 1rem; padding: .85rem 0; border-bottom: 1px solid var(--line); }
+.fee-legal-list div:last-child { border-bottom: 0; }
+.fee-legal-list dt { font-weight: 700; color: var(--muted); }
+.fee-legal-list dd { margin: 0; overflow-wrap: anywhere; }
+.fee-legal-multiline { white-space: pre-line; }
+@media (max-width: 560px) { .fee-legal-list div { grid-template-columns: 1fr; gap: .25rem; } }

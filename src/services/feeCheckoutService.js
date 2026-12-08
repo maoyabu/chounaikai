@@ -7,6 +7,8 @@ import { AssociationFeePayment } from '../models/associationFeePayment.js';
 import { FeeCheckout, StripeWebhookEvent } from '../models/feeCheckout.js';
 import { StripeConnection } from '../models/stripeConnection.js';
 import { collectionStarted, dueDateEnd, feeEntryForYear } from '../lib/associationFee.js';
+import { normalizePaymentMethods } from '../lib/feePaymentMethods.js';
+import { feeFooterLinks } from './feeDisclosureService.js';
 import { appUrl, decryptStripeSecret, describeStripeFailure, loadActiveConnection, stripeError, stripeForConnection } from './stripeConnectionService.js';
 
 // 会費の年度は班長の納付管理（routes/households.js）と同じく4月始まり
@@ -30,7 +32,7 @@ export const findPayableHousehold = async ({ associationId, userId }) => {
 
 export const loadFeeOverview = async ({ associationId, userId, fiscalYear = currentFeeYear() }) => {
   const [association, connection, household] = await Promise.all([
-    NeighborhoodAssociation.findOne({ _id: associationId, status: 'active', deletedAt: { $exists: false } }).select('name annualFees').lean(),
+    NeighborhoodAssociation.findOne({ _id: associationId, status: 'active', deletedAt: { $exists: false } }).select('name annualFees feeDisclosure').lean(),
     StripeConnection.findOne({ association: associationId, enabled: true }).select('mode paymentMethods').lean(),
     findPayableHousehold({ associationId, userId })
   ]);
@@ -42,7 +44,7 @@ export const loadFeeOverview = async ({ associationId, userId, fiscalYear = curr
   return {
     association, household, fiscalYear, amount, payment, history: payments.filter(item => item.fiscalYear !== fiscalYear),
     collectionStarted: started, dueDate, overdue: Boolean(dueDate && !payment?.paid && new Date() > dueDateEnd(dueDate)),
-    onlineEnabled: Boolean(connection), testMode: connection?.mode === 'test',
+    onlineEnabled: Boolean(connection), paymentMethods: normalizePaymentMethods(connection?.paymentMethods), footerLinks: feeFooterLinks(association), testMode: connection?.mode === 'test',
     canPay: Boolean(connection && household && started && !payment?.paid)
   };
 };
@@ -95,7 +97,7 @@ export const startFeeCheckout = async ({ associationId, user }) => {
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',
         // 2026-09-30 の API 変更で payment_method_types は廃止。支払い方法の限定は allowed_payment_method_types で行う
-        allowed_payment_method_types: connection.paymentMethods?.length ? connection.paymentMethods : ['card'],
+        allowed_payment_method_types: normalizePaymentMethods(connection.paymentMethods),
         // Managed Payments（追加手数料3.5%）は使わない方針。アカウントの既定で有効になっていても、この決済では無効にする
         managed_payments: { enabled: false },
         line_items: [{ quantity: 1, price_data: { currency: 'jpy', unit_amount: overview.amount, product_data: { name: `${overview.association.name} ${fiscalYear}年度 町内会費` } } }],
@@ -118,12 +120,35 @@ export const startFeeCheckout = async ({ associationId, user }) => {
 
 // 支払い方法が1つに限られていれば、その種類を記録する（新旧どちらの API の項目名にも対応）
 const singleMethod = session => { const types = session.allowed_payment_method_types || session.payment_method_types || []; return types.length === 1 ? types[0] : undefined; };
+const KNOWN_METHODS = ['card', 'paypay'];
+const paymentIntentId = session => typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
+
+const knownMethod = type => KNOWN_METHODS.includes(type) ? type : undefined;
+
+// カードと PayPay の両方を許可した決済では、Session からは使われた方法が分からないので、決済（Charge）の記録から読む。
+// 読めなくても納付の記録は変えない（支払い方法の表示が空になるだけ）
+const detectPaymentMethod = async ({ associationId, session }) => {
+  const id = paymentIntentId(session);
+  if (!id) return undefined;
+  try {
+    const connection = await StripeConnection.findOne({ association: associationId }).select('+secretKey');
+    if (!connection) return undefined;
+    const intent = await stripeForConnection(connection).paymentIntents.retrieve(id, { expand: ['latest_charge'] });
+    return knownMethod(intent?.latest_charge?.payment_method_details?.type || (intent?.payment_method_types?.length === 1 ? intent.payment_method_types[0] : undefined));
+  } catch (error) {
+    console.warn('[stripe] 支払い方法を確認できませんでした', { type: error?.type || error?.name });
+    return undefined;
+  }
+};
 
 const markPaid = async ({ checkout, session }) => {
   const paidAt = new Date();
+  // 支払い方法が1つに限られた決済なら、Stripe に問い合わせずに分かる
+  const single = knownMethod(singleMethod(session));
+  const methodField = single ? { paymentMethodType: single } : {};
   const updated = await FeeCheckout.findOneAndUpdate(
     { _id: checkout._id, status: { $in: ['open', 'expired', 'failed'] } },
-    { $set: { status: 'paid', paidAt, amountReceived: session.amount_total, paymentIntentId: typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id, paymentMethodType: singleMethod(session) } },
+    { $set: { status: 'paid', paidAt, amountReceived: session.amount_total, paymentIntentId: paymentIntentId(session), ...methodField } },
     { new: true }
   );
   if (!updated) return checkout.status === 'paid' ? 'paid' : 'ignored';
@@ -131,9 +156,16 @@ const markPaid = async ({ checkout, session }) => {
   // オンライン決済は Stripe の記録が根拠になるため、手動チェック済みの行も 'stripe' に置き換える（checkedBy は残す）
   await AssociationFeePayment.findOneAndUpdate(
     { association: checkout.association, household: checkout.household, fiscalYear: checkout.fiscalYear },
-    { $set: { paid: true, paidAt, method: 'stripe', amount: session.amount_total, paidByUser: checkout.user, feeCheckout: checkout._id, refundedAt: null } },
+    { $set: { paid: true, paidAt, method: 'stripe', amount: session.amount_total, paidByUser: checkout.user, feeCheckout: checkout._id, ...methodField, refundedAt: null }, ...(single ? {} : { $unset: { paymentMethodType: 1 } }) },
     { upsert: true, setDefaultsOnInsert: true, runValidators: true }
   );
+  if (!single) {
+    const method = await detectPaymentMethod({ associationId: checkout.association, session });
+    if (method) await Promise.all([
+      FeeCheckout.updateOne({ _id: checkout._id }, { $set: { paymentMethodType: method } }),
+      AssociationFeePayment.updateOne({ association: checkout.association, feeCheckout: checkout._id }, { $set: { paymentMethodType: method } })
+    ]);
+  }
   return 'paid';
 };
 

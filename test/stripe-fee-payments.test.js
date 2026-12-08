@@ -251,11 +251,18 @@ test('戻り画面では本人の世帯の決済だけを確認する', t => wit
 }));
 
 test('住民の支払い画面はテストモードと納付状況を表示する', async () => {
-  const base = { title: '町内会費のお支払い', association: { _id: id(), name: '桜町内会' }, household: { _id: id(), displayName: '青木家' }, fiscalYear: 2026, amount: 3000, history: [], collectionStarted: true, dueDate: '2027-01-31', overdue: false, onlineEnabled: true, testMode: true, returned: null, confirming: false, canceled: false, csrfToken: 'token', assetVersion: 'test', currentUser: null, currentPath: '/', hideDangerCompose: true };
+  const base = { title: '町内会費のお支払い', association: { _id: id(), name: '桜町内会' }, household: { _id: id(), displayName: '青木家' }, fiscalYear: 2026, amount: 3000, history: [], collectionStarted: true, dueDate: '2027-01-31', overdue: false, onlineEnabled: true, testMode: true, returned: null, confirming: false, canceled: false, paymentMethods: ['card'], guidePath: '', csrfToken: 'token', assetVersion: 'test', currentUser: null, currentPath: '/', hideDangerCompose: true };
   const unpaid = await ejs.renderFile('src/views/fee-payment.ejs', { ...base, payment: null, canPay: true });
   assert.match(unpaid, /テスト決済モード/);
   assert.match(unpaid, /3,000円/);
   assert.match(unpaid, /fees\/checkout/);
+  assert.match(unpaid, />クレジットカードで支払う</);
+  const withPaypay = await ejs.renderFile('src/views/fee-payment.ejs', { ...base, payment: null, canPay: true, paymentMethods: ['card', 'paypay'], guidePath: '/associations/x/fees/guide', footerLinks: [{ href: '/associations/x/fees/legal', label: '特定商取引法に基づく表記' }] });
+  assert.match(withPaypay, />クレジットカード・PayPayで支払う</);
+  assert.match(withPaypay, /QRコード/);
+  assert.match(withPaypay, /href="\/associations\/x\/fees\/legal">特定商取引法に基づく表記/);
+  const paidByPaypay = await ejs.renderFile('src/views/fee-payment.ejs', { ...base, payment: { paid: true, paidAt: new Date(), method: 'stripe', paymentMethodType: 'paypay' }, canPay: false });
+  assert.match(paidByPaypay, /（PayPay）/);
   assert.match(unpaid, /納付期限<\/dt><dd class="">2027年1月31日/);
   const overdue = await ejs.renderFile('src/views/fee-payment.ejs', { ...base, payment: null, canPay: true, overdue: true });
   assert.match(overdue, /期限を過ぎています/);
@@ -271,8 +278,11 @@ test('住民の支払い画面はテストモードと納付状況を表示す�
 });
 
 test('設定画面はキーの末尾だけを表示する', async () => {
-  const html = await ejs.renderFile('src/views/association-payment-settings.ejs', { title: 'オンライン決済設定', association: { _id: id(), name: '桜町内会' }, fiscalYear: 2026, feeEntry: { fiscalYear: 2026, amount: 3000 }, connection: { mode: 'test', secretKeyLast4: 'WXYZ', enabled: true, verifiedAt: new Date() }, webhookUrl: 'http://localhost:3003/webhooks/stripe/x', autoWebhook: false, webhookEvents: ['checkout.session.completed'], base: '/associations/x/manage/payments', csrfToken: 'token', assetVersion: 'test', currentUser: null, currentPath: '/', hideDangerCompose: true });
+  const html = await ejs.renderFile('src/views/association-payment-settings.ejs', { title: 'オンライン決済設定', association: { _id: id(), name: '桜町内会' }, fiscalYear: 2026, feeEntry: { fiscalYear: 2026, amount: 3000 }, connection: { mode: 'test', secretKeyLast4: 'WXYZ', enabled: true, verifiedAt: new Date() }, webhookUrl: 'http://localhost:3003/webhooks/stripe/x', autoWebhook: false, webhookEvents: ['checkout.session.completed'], base: '/associations/x/manage/payments', paymentMethods: ['card'], disclosure: {}, disclosurePublished: false, defaultRefundPolicy: '返金の説明', associationAddress: '', guideUrl: 'https://town.example/associations/x/fees/guide', legalUrl: 'https://town.example/associations/x/fees/legal', csrfToken: 'token', assetVersion: 'test', currentUser: null, currentPath: '/', hideDangerCompose: true });
   assert.match(html, /rk_test_…WXYZ/);
+  assert.match(html, /name="paypay" >/);
+  assert.match(html, /manage\/payments\/disclosure/);
+  assert.ok(!html.includes('（公開中）'));
   assert.match(html, /2\. キーを登録<span class="payment-registered-label">（登録済み）<\/span>/);
   assert.match(html, /stripe listen --forward-to/);
   assert.match(html, /入金スケジュール/);

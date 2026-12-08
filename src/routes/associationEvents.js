@@ -13,6 +13,7 @@ import { loadQuestionBoxAccess } from '../services/questionBoxService.js';
 import { eventValues, eventDepartmentValue } from '../services/associationEventService.js';
 import { Department } from '../models/organization.js';
 import { loadAssociationPageData } from '../services/associationPublicPageService.js';
+import { associationPublicFooterLinks } from '../services/feeDisclosureService.js';
 import { acceptPublicPhotos, acceptEventImage, uploadPublicPhoto, deletePublicPhoto } from '../services/publicPageImageService.js';
 
 export const associationEventsRouter = express.Router();
@@ -64,7 +65,7 @@ associationEventsRouter.get('/:associationId/public', async (req, res, next) => 
     if (!association) throw notFound();
     res.set('Cache-Control', 'no-store');
     const pageData = await loadAssociationPageData(association, { month: req.query.month });
-    return res.render('association-public-events', { title: `${association.name} 町内会について`, association, ...pageData, canonicalUrl: publicPageCanonical(req, association._id), ...publicPageMetadata(association) });
+    return res.render('association-public-events', { title: `${association.name} 町内会について`, association, ...pageData, canonicalUrl: publicPageCanonical(req, association._id), ...publicPageMetadata(association), footerLinks: associationPublicFooterLinks(association) });
   } catch (error) { return next(error); }
 });
 

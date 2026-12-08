@@ -55,6 +55,43 @@
   </section>
 
   <% if (connection) { %>
+  <section class="content-card" id="payment-methods">
+    <h2>3. 支払い方法</h2>
+    <p>クレジットカードは常に使えます。PayPayを使うには、先にStripeの「設定」→「決済手段」でPayPayを申し込み、PayPayの審査を受けてください。審査には、下の「4. 公開ページ」の公開が必要です。</p>
+    <form method="post" action="<%= base %>/methods" class="form-stack">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <label class="checkbox-label"><input type="checkbox" checked disabled> クレジットカード</label>
+      <label class="checkbox-label"><input type="checkbox" name="paypay" <%= paymentMethods.includes('paypay') ? 'checked' : '' %>> PayPay</label>
+      <p class="help-text">PayPayをオンにするとき、StripeでPayPayが使える状態かを自動で確認します（請求は発生しません）。キーを登録し直すと、支払い方法はクレジットカードだけに戻ります。</p>
+      <button class="button button-primary">支払い方法を保存</button>
+    </form>
+  </section>
+  <% } %>
+  <section class="content-card" id="fee-disclosure">
+    <h2>4. 公開ページ（会費のご案内・特定商取引法に基づく表記）<% if (disclosurePublished) { %><span class="payment-registered-label">（公開中）</span><% } %></h2>
+    <p>PayPayの審査では、会費の内容と金額を書いた誰でも見られるページと、「特定商取引法に基づく表記」のページが必要です。ここで入力した内容から、2つのページを作ります。団体名と運営責任者は、Stripeに登録した内容と同じにしてください。</p>
+    <% if (disclosurePublished) { %>
+      <ul class="fee-disclosure-links">
+        <li>会費のご案内：<a href="<%= guideUrl %>" target="_blank" rel="noopener"><%= guideUrl %></a></li>
+        <li>特定商取引法に基づく表記：<a href="<%= legalUrl %>" target="_blank" rel="noopener"><%= legalUrl %></a></li>
+      </ul>
+      <p class="help-text">Stripeのビジネスの詳細の「ウェブサイト」には、会費のご案内のURLを入力します。</p>
+    <% } %>
+    <form method="post" action="<%= base %>/disclosure" class="form-stack fee-disclosure-form">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <label>団体名<input type="text" value="<%= association.name %>" disabled></label>
+      <label>運営責任者（会長などの代表者の氏名）<input type="text" name="representativeName" maxlength="100" value="<%= disclosure.representativeName || '' %>" autocomplete="name"></label>
+      <label>連絡先メールアドレス<input type="email" name="contactEmail" maxlength="254" value="<%= disclosure.contactEmail || '' %>" autocomplete="email"></label>
+      <label>電話番号（任意）<input type="tel" name="contactPhone" maxlength="30" value="<%= disclosure.contactPhone || '' %>" autocomplete="tel"></label>
+      <label>所在地（任意）<input type="text" name="address" maxlength="200" value="<%= disclosure.address || '' %>" placeholder="<%= associationAddress %>"></label>
+      <p class="help-text">電話番号と所在地を空欄にすると、「請求があった場合は、遅滞なく開示します。」と表示します。PayPayの審査で記載を求められた場合は、町内会館の住所や、町内会用の電話番号を入力してください。</p>
+      <label>返金・キャンセルの説明（任意）<textarea name="refundPolicy" rows="4" maxlength="1000" placeholder="<%= defaultRefundPolicy %>"><%= disclosure.refundPolicy || '' %></textarea></label>
+      <p class="help-text">空欄の場合は、入力欄に薄く表示している文章を使います。</p>
+      <label class="checkbox-label"><input type="checkbox" name="published" <%= disclosure.published ? 'checked' : '' %>> 公開する（ログインしていない人も見られます）</label>
+      <button class="button button-primary">公開ページを保存</button>
+    </form>
+  </section>
+  <% if (connection) { %>
   <section class="content-card">
     <h2>接続の解除</h2>
     <form method="post" action="<%= base %>/disconnect" onsubmit="return confirm('Stripeとの接続を解除しますか？住民はオンラインで支払えなくなります。')">

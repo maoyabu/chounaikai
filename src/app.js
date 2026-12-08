@@ -83,6 +83,7 @@ import { associationFinanceRouter } from './routes/associationFinance.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { stripeWebhooksRouter } from './routes/stripeWebhooks.js';
 import { feePaymentsRouter } from './routes/feePayments.js';
+import { feePublicRouter } from './routes/feePublic.js';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -208,6 +209,8 @@ export const createApp = ({ mongoUri, sessionSecret, nodeEnv = 'development', pu
   app.use('/', systemUsersRouter);
   app.use('/', systemAssociationsRouter);
   app.use('/', faqsRouter);
+  // ログイン不要の町内会費の公開ページ。ログイン必須の /associations 配下のルーターより前に置く
+  app.use('/associations', feePublicRouter);
   app.use('/associations', messageAttachmentsRouter);
   app.use('/associations', attendancePollsRouter);
   app.use('/associations', associationEventsRouter);

@@ -1,0 +1,35 @@
+<%- include('partials/head') %><%- include('partials/header') %>
+<% const methodNames = paymentMethods.map(item => ({ card: 'クレジットカード', paypay: 'PayPay' })[item]).join('・'); %>
+<main class="page-shell page-narrow fee-guide-page">
+  <section class="page-heading"><div><p class="eyebrow"><%= association.name %></p><h1>町内会費のご案内</h1><p><%= association.name %>の会員世帯にお願いしている町内会費のご案内です。</p></div></section>
+  <section class="content-card">
+    <h2><%= fiscalYear %>年度 町内会費</h2>
+    <dl class="fee-payment-summary">
+      <div><dt>内容</dt><dd><%= association.name %>の年会費（<%= fiscalYear %>年4月〜<%= fiscalYear + 1 %>年3月の町内会活動の費用）</dd></div>
+      <div><dt>金額</dt><dd><%= amount > 0 ? `年額 ${amount.toLocaleString('ja-JP')}円（1世帯あたり）` : '今年度の金額は、町内会で決まりしだいお知らせします' %></dd></div>
+      <% if (dueDateText) { %><div><dt>納付期限</dt><dd><%= dueDateText %></dd></div><% } %>
+      <div><dt>お支払い方法</dt><dd><%= onlineEnabled ? `${methodNames}（オンライン）、または班長への現金でのお支払い` : '班長への現金でのお支払い' %></dd></div>
+      <div><dt>対象</dt><dd><%= association.name %>の会員世帯</dd></div>
+    </dl>
+  </section>
+  <% if (onlineEnabled) { %>
+  <section class="content-card">
+    <h2>オンラインでのお支払い</h2>
+    <ol class="fee-guide-steps">
+      <li>まちの伝言板にログインします。</li>
+      <li>町内会ホームの「町内会費 納付のお願い」ボタン、または下のボタンから、お支払い画面を開きます。</li>
+      <li>「<%= methodNames %>で支払う」を押し、決済サービス（Stripe）の画面でお支払い方法を選びます。</li>
+      <% if (paymentMethods.includes('paypay')) { %><li>PayPayの場合、スマートフォンではPayPayアプリが開きます。パソコンでは表示されたQRコードをPayPayアプリで読み取ります。</li><% } %>
+      <li>お支払いが終わると、画面の表示が「納付済み」に変わります。</li>
+    </ol>
+    <a class="button button-primary button-wide" href="/associations/<%= association._id %>/fees">お支払い画面へ（ログインが必要です）</a>
+    <p class="help-text">お支払いは、町内会の会員として登録され、班長の世帯台帳に登録されている世帯が対象です。カード情報やPayPayの情報は、このシステムには保存されません。</p>
+  </section>
+  <% } %>
+  <section class="content-card">
+    <h2>お問い合わせ</h2>
+    <p><%= association.name %>（運営責任者：<%= disclosure.representativeName %>）<br>メール：<a href="mailto:<%= disclosure.contactEmail %>"><%= disclosure.contactEmail %></a></p>
+    <p><a href="<%= legalPath %>">特定商取引法に基づく表記</a></p>
+  </section>
+</main>
+<%- include('partials/foot') %>

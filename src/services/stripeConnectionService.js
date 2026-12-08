@@ -131,3 +131,38 @@ export const disconnectStripe = async ({ associationId }) => {
 };
 
 export const loadActiveConnection = associationId => StripeConnection.findOne({ association: associationId, enabled: true }).select('+secretKey');
+
+// PayPay は Stripe での申し込みと PayPay の審査が終わるまで使えない。オンにする前に、PayPay だけの Checkout を実際に作って確かめ、すぐに無効にする
+export const verifyPaypayAvailable = async connection => {
+  const stripe = stripeForConnection(connection);
+  let session;
+  try {
+    session = await stripe.checkout.sessions.create({
+      mode: 'payment',
+      allowed_payment_method_types: ['paypay'],
+      managed_payments: { enabled: false },
+      line_items: [{ quantity: 1, price_data: { currency: 'jpy', unit_amount: 100, product_data: { name: 'PayPay 利用確認（決済されません）' } } }],
+      metadata: { purpose: 'paypay_check', associationId: String(connection.association) },
+      success_url: appUrl(`/associations/${connection.association}/manage/payments`),
+      cancel_url: appUrl(`/associations/${connection.association}/manage/payments`)
+    });
+  } catch (error) {
+    if (error?.type === 'StripeInvalidRequestError') {
+      describeStripeFailure(error);
+      throw stripeError('StripeでPayPayがまだ使える状態になっていません。Stripeの「設定」→「決済手段」で、PayPayの審査が完了しているか確認してください。', 409);
+    }
+    throw describeStripeFailure(error);
+  }
+  try { await stripe.checkout.sessions.expire(session.id); } catch { /* 30分後に自動で期限切れになる */ }
+  return true;
+};
+
+// 支払い方法を変える。PayPay を追加するときだけ Stripe で利用できるか確かめる
+export const updatePaymentMethods = async ({ associationId, paypay }) => {
+  const connection = await StripeConnection.findOne({ association: associationId }).select('+secretKey');
+  if (!connection) throw stripeError('先にStripeのキーを登録してください。', 409);
+  const methods = paypay ? ['card', 'paypay'] : ['card'];
+  if (paypay && !connection.paymentMethods?.includes('paypay')) await verifyPaypayAvailable(connection);
+  await StripeConnection.updateOne({ _id: connection._id }, { $set: { paymentMethods: methods } });
+  return methods;
+};

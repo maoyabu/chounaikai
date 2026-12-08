@@ -7,7 +7,9 @@ import { feeEntryForYear } from '../lib/associationFee.js';
 import { StripeConnection } from '../models/stripeConnection.js';
 import { AuditLog } from '../models/auditLog.js';
 import { confirmReturnedSession, currentFeeYear, loadFeeOverview, startFeeCheckout } from '../services/feeCheckoutService.js';
-import { disconnectStripe, saveStripeConnection, stripeWebhookUrl, webhookAutoCreatable, STRIPE_WEBHOOK_EVENTS } from '../services/stripeConnectionService.js';
+import { appUrl, disconnectStripe, saveStripeConnection, stripeWebhookUrl, updatePaymentMethods, webhookAutoCreatable, STRIPE_WEBHOOK_EVENTS } from '../services/stripeConnectionService.js';
+import { DEFAULT_REFUND_POLICY, disclosurePublished, feeGuidePath, feeLegalPath, parseFeeDisclosure } from '../services/feeDisclosureService.js';
+import { normalizePaymentMethods } from '../lib/feePaymentMethods.js';
 
 // 町内会費のオンライン決済（住民の支払い画面と、町内会管理者の接続設定）。設計: docs/STRIPE_PAYMENTS.md
 export const feePaymentsRouter = express.Router();
@@ -27,7 +29,7 @@ feePaymentsRouter.get('/:associationId/fees', validAssociation, handler('町内�
   res.set('Cache-Control', 'no-store');
   const returned = typeof req.query.session_id === 'string' ? await confirmReturnedSession({ associationId: req.params.associationId, sessionId: req.query.session_id, userId: req.user._id }) : null;
   const overview = await loadFeeOverview({ associationId: req.params.associationId, userId: req.user._id });
-  res.render('fee-payment', { title: '町内会費のお支払い', ...overview, returned, confirming: returned === 'pending' && !overview.payment?.paid, canceled: req.query.canceled === '1' });
+  res.render('fee-payment', { title: '町内会費のお支払い', ...overview, guidePath: disclosurePublished(overview.association) ? feeGuidePath(overview.association._id) : '', returned, confirming: returned === 'pending' && !overview.payment?.paid, canceled: req.query.canceled === '1' });
 }));
 
 // 住民: 確認中画面のポーリング用
@@ -46,13 +48,17 @@ feePaymentsRouter.post('/:associationId/fees/checkout', validAssociation, verify
 const settingsPath = id => `/associations/${id}/manage/payments`;
 const renderSettings = async (req, res) => {
   const [association, connection] = await Promise.all([
-    NeighborhoodAssociation.findOne({ _id: req.params.associationId, status: 'active', deletedAt: { $exists: false } }).select('name annualFees').lean(),
+    NeighborhoodAssociation.findOne({ _id: req.params.associationId, status: 'active', deletedAt: { $exists: false } }).select('name annualFees feeDisclosure address').lean(),
     StripeConnection.findOne({ association: req.params.associationId }).lean()
   ]);
   if (!association) return res.status(404).render('error', { title: 'オンライン決済設定', message: '町内会を確認できません。' });
   res.set('Cache-Control', 'no-store');
   const fiscalYear = currentFeeYear();
-  return res.render('association-payment-settings', { title: 'オンライン決済設定', association, connection, fiscalYear, feeEntry: feeEntryForYear(association, fiscalYear), webhookUrl: stripeWebhookUrl(association._id), autoWebhook: webhookAutoCreatable(), webhookEvents: STRIPE_WEBHOOK_EVENTS, base: settingsPath(association._id) });
+  return res.render('association-payment-settings', { title: 'オンライン決済設定', association, connection, fiscalYear, feeEntry: feeEntryForYear(association, fiscalYear), webhookUrl: stripeWebhookUrl(association._id), autoWebhook: webhookAutoCreatable(), webhookEvents: STRIPE_WEBHOOK_EVENTS, base: settingsPath(association._id),
+    paymentMethods: normalizePaymentMethods(connection?.paymentMethods),
+    disclosure: association.feeDisclosure || {}, disclosurePublished: disclosurePublished(association), defaultRefundPolicy: DEFAULT_REFUND_POLICY,
+    associationAddress: [association.address?.prefecture, association.address?.city, association.address?.street].filter(Boolean).join(''),
+    guideUrl: appUrl(feeGuidePath(association._id)), legalUrl: appUrl(feeLegalPath(association._id)) });
 };
 feePaymentsRouter.get('/:associationId/manage/payments', requirePermission('association.manage'), handler('オンライン決済設定', renderSettings));
 
@@ -77,4 +83,27 @@ feePaymentsRouter.post('/:associationId/manage/payments/disconnect', verifyCsrfT
   if (removed) await audit(req, 'stripe_connection.disconnected', { mode: removed.mode, keyLast4: removed.secretKeyLast4 });
   req.session.notice = 'Stripeとの接続を解除しました。Stripe側のキーは、Stripeのダッシュボードで削除してください。';
   res.redirect(settingsPath(req.params.associationId));
+}));
+
+// 支払い方法（PayPay の追加・停止）
+feePaymentsRouter.post('/:associationId/manage/payments/methods', verifyCsrfToken, requirePermission('association.manage'), handler('オンライン決済設定', async (req, res) => {
+  const paypay = req.body.paypay === 'on';
+  const methods = await updatePaymentMethods({ associationId: req.params.associationId, paypay });
+  await audit(req, 'stripe_connection.payment_methods_updated', { paymentMethods: methods });
+  req.session.notice = paypay ? 'PayPayでの支払いを受け付けるようにしました。' : '支払い方法をクレジットカードだけにしました。';
+  res.redirect(settingsPath(req.params.associationId));
+}));
+
+// 公開ページ（会費のご案内・特定商取引法に基づく表記）
+feePaymentsRouter.post('/:associationId/manage/payments/disclosure', verifyCsrfToken, requirePermission('association.manage'), handler('オンライン決済設定', async (req, res) => {
+  const values = parseFeeDisclosure(req.body);
+  const result = await NeighborhoodAssociation.updateOne(
+    { _id: req.params.associationId, status: 'active', deletedAt: { $exists: false } },
+    { $set: { feeDisclosure: { ...values, updatedBy: req.user._id, updatedAt: new Date() } } },
+    { runValidators: true }
+  );
+  if (!result.matchedCount) return res.status(404).render('error', { title: 'オンライン決済設定', message: '町内会を確認できません。' });
+  await AuditLog.create({ association: req.params.associationId, actor: req.user._id, action: 'association.fee_disclosure.updated', targetType: 'NeighborhoodAssociation', targetId: req.params.associationId, after: { published: values.published }, requestId: req.get('x-request-id'), ip: req.ip });
+  req.session.notice = values.published ? '公開ページを保存し、公開しました。' : '公開ページの内容を保存しました（非公開）。';
+  res.redirect(`${settingsPath(req.params.associationId)}#fee-disclosure`);
 }));

@@ -268,7 +268,7 @@ householdsRouter.post('/:associationId/leader/payments/:householdId/toggle', ver
     // オンライン決済の記録は Stripe での返金だけで取り消す（手動で未納に戻すと入金済みのお金と記録が食い違う）
     const current = await AssociationFeePayment.findOne({ association: req.params.associationId, household: household._id, fiscalYear }).select('paid method').lean();
     if (current?.paid && current.method === 'stripe') throw fail('オンライン決済で納付された会費は、ここでは変更できません。取り消す場合は町内会管理者がStripeで返金してください。', 409);
-    await AssociationFeePayment.findOneAndUpdate({ association: req.params.associationId, household: household._id, fiscalYear }, { $set: { paid, paidAt: paid ? new Date() : null, checkedBy: req.user._id, method: 'manual' } }, { upsert: true, setDefaultsOnInsert: true, runValidators: true });
+    await AssociationFeePayment.findOneAndUpdate({ association: req.params.associationId, household: household._id, fiscalYear }, { $set: { paid, paidAt: paid ? new Date() : null, checkedBy: req.user._id, method: 'manual' }, $unset: { paymentMethodType: 1 } }, { upsert: true, setDefaultsOnInsert: true, runValidators: true });
     req.session.notice = paid ? '会費を納付済みにしました。' : '未納に戻しました。';
     const viewYear = Number(req.body.viewYear);
     const year = Number.isInteger(viewYear) && viewYear >= 2000 && viewYear <= 2200 ? viewYear : fiscalYear;

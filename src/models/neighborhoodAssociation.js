@@ -76,7 +76,19 @@ const neighborhoodAssociationSchema = new mongoose.Schema({
     collectionStartedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     // 納付期限1週間前の未納者への通知を送った（または送らないと決めた）日時
     reminderSentAt: Date
-  }, { _id: false })], default: [] }
+  }, { _id: false })], default: [] },
+  // 町内会費の公開ページ（会費のご案内・特定商取引法に基づく表記）。PayPay の審査で、公開ページと表記ページが求められる
+  feeDisclosure: { type: new mongoose.Schema({
+    published: { type: Boolean, default: false },
+    representativeName: { type: String, trim: true, maxlength: 100 },
+    contactEmail: { type: String, trim: true, maxlength: 254 },
+    // 空欄なら「請求があった場合は遅滞なく開示します」と表示する
+    contactPhone: { type: String, trim: true, maxlength: 30 },
+    address: { type: String, trim: true, maxlength: 200 },
+    refundPolicy: { type: String, trim: true, maxlength: 1000 },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    updatedAt: Date
+  }, { _id: false }), default: undefined }
   ,financePaymentMethods: { type: [{ name: String, order: Number, active: Boolean }], default: [] }
 }, { timestamps: true, collection: 'neighborhood_associations' });
 
