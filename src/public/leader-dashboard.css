@@ -24,3 +24,4 @@
 .unlinked-member strong { display: block; }
 .unlinked-member small { color: var(--muted, #697586); overflow-wrap: anywhere; }
 @media (max-width: 600px) { .unlinked-member { flex-direction: column; align-items: flex-start; } }
+.household-add-modal input[readonly]{background:#f3f4f2;color:#444;cursor:default}

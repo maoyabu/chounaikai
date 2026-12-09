@@ -350,10 +350,15 @@ householdsRouter.post('/:associationId/leader/fees/households', verifyCsrfToken,
   try {
     const districtIds = await loadLeaderDistrictIds(req.params.associationId, req.user._id);
     if (!districtIds.length) throw fail('現在年度の班長だけが利用できます。', 403);
-    const districtGroup = String(districtIds[0]);
-    const districtLabel = String(req.body.districtLabel || '').trim();
+    // 班区分は手入力させず、担当班から選ぶ（担当が1班ならその班で固定）
+    const requested = String(req.body.districtGroupId || (districtIds.length === 1 ? districtIds[0] : ''));
+    if (!districtIds.some(id => String(id) === requested)) throw fail('担当班を選択してください。');
+    const group = await DistrictGroup.findById(requested).lean();
+    if (!group) throw fail('担当班を確認できません。');
+    const districtGroup = String(group._id);
+    const districtLabel = group.name;
     const displayName = String(req.body.displayName || '').trim();
-    if (!districtLabel || !displayName) throw fail('班区分と世帯名を入力してください。');
+    if (!displayName) throw fail('世帯名を入力してください。');
     await Household.create({ association: req.params.associationId, displayName, districtGroup, districtLabel, phone: String(req.body.phone || '').trim(), email: String(req.body.email || '').trim() });
     req.session.notice = '班の世帯台帳に追加しました。';
     return res.redirect(`/associations/${req.params.associationId}/leader/fees`);
