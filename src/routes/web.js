@@ -408,7 +408,7 @@ const finishWebLogin = async (req, res, next) => {
     if (user.isAdmin) {
       delete req.session.householdInvitationId;
       delete req.session.registrationChoice;
-      return res.redirect('/dashboard');
+      return res.redirect('/admin');
     }
     if (req.session.householdInvitationId) {
       let application;
@@ -641,6 +641,8 @@ webRouter.get('/notifications/:notificationId/open', requireLogin, async (req, r
 });
 
 webRouter.get('/dashboard', requireLogin, async (req, res, next) => {
+  // システム管理者は住民向けのホームを使わない。ホームへの導線（ログイン後・「ホームへ戻る」等）はすべて管理者メニューへ。
+  if (req.user.isAdmin) return res.redirect('/admin');
   try {
     await syncCompletedNotifications({ recipient: req.user._id });
     const memberships = await AssociationMembership.find({ user: req.user._id, status: 'active' })

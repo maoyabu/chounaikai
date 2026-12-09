@@ -41,7 +41,7 @@ for (const linked of [false, true]) test(linked ? '台帳に紐付け済みの�
   assert.equal(result.title, '班の世帯管理');
   assert.equal(result.fiscalYear, undefined);
   const template = fs.readFileSync('src/views/leader-fees.ejs', 'utf8').replace(/<%- include\('partials\/(?:head|header|foot)'\) %>/g, '');
-  const html = ejs.render(template, { ...result, association: { _id: 'association' }, csrfToken: 'token' });
+  const html = ejs.render(template, { ...result, association: { _id: 'association' }, csrfToken: 'token' }, { filename: 'src/views/leader-fees.ejs' });
   assert.ok(!html.includes('fiscalYear'));
   assert.ok(!html.includes('name="year"'));
   assert.ok(!html.includes('name="paid"'));

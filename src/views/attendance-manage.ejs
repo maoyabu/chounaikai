@@ -52,6 +52,6 @@
 </fieldset><div class="form-actions"><button type="button" class="button button-quiet" data-attendance-cancel>閉じる</button><button class="button button-primary" type="submit">作成して出欠確認を送る</button></div>
 </form></div></dialog>
 <section class="content-card equipment-place"><h2>作成したイベント</h2><% if (!polls.length) { %><p>イベントはまだありません。</p><% } %><ul><% polls.forEach(p => { %><li><a href="<%= base %>/<%= p._id %>"><%= p.title %></a> <small>締め切り：<%= new Date(p.deadline).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' }) %></small></li><% }) %></ul></section>
-<script type="application/json" id="attendance-calendar-data"><%- JSON.stringify(polls.map(p => ({ title: p.title, dates: p.candidates.map(c => c.date), url: `${base}/${p._id}` }))).replace(/</g, '\\u003c') %></script>
+<script type="application/json" id="attendance-calendar-data"><%- include('partials/script-json', { value: polls.map(p => ({ title: p.title, dates: p.candidates.map(c => c.date), url: `${base}/${p._id}` })) }) %></script>
 </main><script src="/assets/attendance.js?v=<%= assetVersion %>" defer></script>
 <%- include('partials/foot') %>

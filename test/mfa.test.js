@@ -387,7 +387,7 @@ test('HTTP: administrator passkey login ignores stale resident registration and 
       assert.equal((await browser.request('/api/passkeys/auth/options', { method: 'POST', body: { _csrf: csrf } })).status, 200);
       const verified = await browser.request('/api/passkeys/auth/verify', { method: 'POST', body: { _csrf: csrf, flowId: 'test-flow' } });
       assert.equal(verified.status, 200);
-      assert.equal(verified.json().next, '/dashboard');
+      assert.equal(verified.json().next, '/admin');
       const account = await browser.request('/api/auth/me');
       assert.equal(account.status, 200);
       assert.equal(account.json().user.isAdmin, true);
@@ -404,7 +404,7 @@ test('HTTP: administrator passkey login ignores stale resident registration and 
   }, { async get() { return { mfaEnabled: false, revision: 'disabled' }; } }, passkeys);
 });
 
-test('HTTP: administrator passkey MFA continues directly to the dashboard', async () => {
+test('HTTP: administrator passkey MFA continues directly to the admin menu', async () => {
   let authenticatedUser;
   const passkeys = {
     enabled: true,
@@ -425,7 +425,7 @@ test('HTTP: administrator passkey MFA continues directly to the dashboard', asyn
     const enrolled = await browser.request('/api/auth/mfa/setup', { method: 'POST', body: { _csrf: setup.csrfToken, code } });
     assert.equal(enrolled.status, 200);
     const continuation = await browser.request('/mfa/continue', { method: 'POST', body: { _csrf: enrolled.json().csrfToken } });
-    assert.equal(continuation.location, '/dashboard');
+    assert.equal(continuation.location, '/admin');
     assert.equal((await browser.request('/api/auth/me')).json().user.isAdmin, true);
     assert.equal((await browser.request('/associations/new')).location, '/associations');
   }, undefined, passkeys);
@@ -450,7 +450,7 @@ test('HTTP: browser enrollment renders recovery codes once and continues the ori
     const continuation = await browser.request('/mfa/continue', { method: 'POST', body: { _csrf: confirmCsrf } });
     assert.equal(continuation.location, '/login/complete');
     const final = await browser.request('/login/complete');
-    assert.equal(final.location, '/dashboard');
+    assert.equal(final.location, '/admin');
   });
 });
 

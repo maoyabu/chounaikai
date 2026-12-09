@@ -8,7 +8,7 @@
   <% if (typeof csrfToken !== 'undefined') { %><meta name="csrf-token" content="<%= csrfToken %>"><% } %>
   <title><%= typeof documentTitle !== 'undefined' && documentTitle ? documentTitle : `${title} | 町内会管理` %></title>
   <% if (typeof robotsMeta !== 'undefined' && robotsMeta) { %><meta name="robots" content="<%= robotsMeta %>"><% } %>
-  <% if (typeof financeYears !== 'undefined') { %><script>window.financeYears=<%- JSON.stringify(financeYears) %>;</script><% } %>
+  <% if (typeof financeYears !== 'undefined') { %><script>window.financeYears=<%- include('script-json', { value: financeYears }) %>;</script><% } %>
   <link rel="stylesheet" href="/assets/app.css?v=<%= assetVersion %>">
   <link rel="stylesheet" href="/assets/registration.css?v=<%= assetVersion %>">
   <link rel="stylesheet" href="/assets/shelters.css?v=<%= assetVersion %>">

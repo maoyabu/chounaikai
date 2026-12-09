@@ -39,7 +39,7 @@
   (() => {
     const prefecture = document.getElementById('association-search-prefecture');
     const city = document.getElementById('association-search-city');
-    const citiesByPrefecture = <%- JSON.stringify(citiesByPrefecture || {}) %>;
+    const citiesByPrefecture = <%- include('partials/script-json', { value: citiesByPrefecture || {} }) %>;
     const selectedCity = city?.dataset.selectedCity || '';
     const updateCities = () => {
       const cities = citiesByPrefecture[prefecture?.value] || [];

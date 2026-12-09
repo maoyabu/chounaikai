@@ -3,7 +3,7 @@
 <main class="page-shell annual-settings-shell">
   <% if (notice) { %><div class="alert alert-success"><%= notice %></div><% } %>
   <% const formError = typeof annualFormError !== 'undefined' ? annualFormError : null; %>
-  <% if (formError?.message) { %><div class="alert alert-error" role="alert" data-annual-form-error><strong>班長を保存できませんでした。</strong> <%= formError.message %><% if (formError.form !== 'link-leader') { %><br><small>入力内容は残してあります。内容を直してもう一度保存してください。</small><% } %></div><% } %>
+  <% if (formError?.message) { %><div class="alert alert-error" role="alert" data-annual-form-error><strong><%= formError.kind === 'officer' ? '役員' : '班長' %>を保存できませんでした。</strong> <%= formError.message %><% if (!String(formError.form || '').startsWith('link-')) { %><br><small>入力内容は残してあります。内容を直してもう一度保存してください。</small><% } %></div><% } %>
   <a class="back-link" href="/associations/<%= association._id %>/manage">← 運営管理へ戻る</a>
   <section class="page-heading annual-heading"><div><p class="eyebrow">年度設定</p><h1><select class="annual-title-year-selector" aria-label="年度を選択" onchange="window.location.href='?year='+this.value"><% for (let year = fiscalYear - 2; year <= fiscalYear + 2; year++) { %><option value="<%= year %>" <%= year === fiscalYear ? 'selected' : '' %>><%= year %>年度</option><% } %></select>の運営体制</h1><p>前年度末に次年度の役員・班長を設定できます。</p></div><div class="annual-heading-actions"></div></section>
   <div class="management-tabs" role="tablist"><button type="button" role="tab" data-annual-tab="officers">役員の選定・設定</button><button type="button" role="tab" data-annual-tab="leaders">班長の設定</button><button type="button" role="tab" data-annual-tab="plans">部会の事業計画</button><button type="button" role="tab" data-annual-tab="fee">町内会費</button></div>
@@ -117,6 +117,8 @@
   </section>
   <script>(()=>{const tabs=[...document.querySelectorAll('[data-annual-tab]')],panels=[...document.querySelectorAll('[data-annual-panel]')],key='annual-settings-tab:<%= association._id %>';const select=(value)=>{tabs.forEach(t=>t.setAttribute('aria-selected',String(t.dataset.annualTab===value)));panels.forEach(p=>p.hidden=p.dataset.annualPanel!==value);localStorage.setItem(key,value)};tabs.forEach(t=>t.addEventListener('click',()=>select(t.dataset.annualTab)));select(localStorage.getItem(key)||'officers');const normalize=value=>String(value||'').normalize('NFKC').toLocaleLowerCase('ja'),setupFilter=(inputId,rowSelector,emptyId)=>{const search=document.getElementById(inputId),rows=[...document.querySelectorAll(rowSelector)],empty=document.getElementById(emptyId),filter=()=>{const terms=normalize(search?.value).trim().split(/\s+/).filter(Boolean);let visible=0;rows.forEach(row=>{const match=terms.every(term=>normalize(row.dataset.search).includes(term));row.hidden=!match;if(match)visible++});document.querySelectorAll(`[data-annual-panel="${inputId.startsWith('officer')?'officers':'leaders'}"] .annual-candidate-group`).forEach(group=>{group.hidden=terms.length>0&&![...group.querySelectorAll(rowSelector)].some(row=>!row.hidden)});if(empty)empty.hidden=!terms.length||visible>0};search?.addEventListener('input',filter);filter()};setupFilter('officer-resident-search','[data-resident-row]','officer-search-empty');setupFilter('leader-resident-search','[data-leader-row]','leader-search-empty');document.querySelectorAll('[data-open-officer-dialog]').forEach(button=>button.addEventListener('click',()=>document.getElementById(button.dataset.openOfficerDialog)?.showModal()));document.querySelectorAll('[data-open-leader-dialog]').forEach(button=>button.addEventListener('click',()=>document.getElementById(button.dataset.openLeaderDialog)?.showModal()));document.querySelectorAll('[data-close-officer-dialog],[data-close-leader-dialog]').forEach(button=>button.addEventListener('click',()=>button.closest('dialog')?.close()));document.querySelectorAll('.officer-dialog').forEach(dialog=>dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close()}))})();</script>
   <script>
+    // innerHTML で組み立てる箇所に入れる値（氏名・地区名・役職名など）は必ずエスケープする。
+    const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
     const officerPanel = document.querySelector('.annual-officer-admin-panel');
     const copyHeading = [...(officerPanel?.querySelectorAll('h3') || [])].find((heading) => heading.textContent.includes('次年度へコピー'));
     const copyForm = copyHeading?.nextElementSibling;
@@ -137,16 +139,16 @@
     document.querySelector('[data-open-new-plan]')?.addEventListener('click', () => document.getElementById('new-department-plan-dialog')?.showModal());
     document.querySelectorAll('[data-close-plan-dialog]').forEach((button) => button.addEventListener('click', () => button.closest('dialog')?.close()));
     document.querySelectorAll('[data-open-plan-edit]').forEach((article) => article.addEventListener('record-edit', (event) => { if (event.target.closest('dialog, form, button, input, select, textarea')) return; document.getElementById(article.dataset.openPlanEdit)?.showModal(); }));
-    const leaderDistricts = <%- JSON.stringify(typeof leaderDistricts !== 'undefined' ? leaderDistricts : []) %>;
+    const leaderDistricts = <%- include('partials/script-json', { value: typeof leaderDistricts !== 'undefined' ? leaderDistricts : [] }) %>;
     const leaderDistrictSelect = document.querySelector('#new-leader-dialog select[name="districtGroupId"]');
     if (leaderDistrictSelect) {
       const label = leaderDistrictSelect.closest('label');
       const hidden = document.createElement('input'); hidden.type = 'hidden'; hidden.name = 'districtGroupId'; leaderDistrictSelect.remove(); label.append(hidden);
       const district = document.createElement('select'), group = document.createElement('select');
-      district.required = true; district.innerHTML = '<option value="">地区を選択してください</option>' + leaderDistricts.map((item) => `<option value="${item._id}">${item.name}</option>`).join('');
+      district.required = true; district.innerHTML = '<option value="">地区を選択してください</option>' + leaderDistricts.map((item) => `<option value="${escapeHtml(item._id)}">${escapeHtml(item.name)}</option>`).join('');
       group.innerHTML = '<option value="">班を選択してください</option>';
       const groupLabel = document.createElement('label'); groupLabel.textContent = '班'; groupLabel.append(group); label.after(groupLabel); label.querySelector('span')?.remove(); label.append(district);
-      const updateGroups = () => { const item = leaderDistricts.find((districtItem) => String(districtItem._id) === String(district.value)); group.innerHTML = item?.groups?.length ? '<option value="">班を選択してください</option>' + item.groups.map((child) => `<option value="${child._id}">${child.name.replace(item.name, '')}</option>`).join('') : '<option value="">地区全体</option>'; hidden.value = item?.groups?.length ? group.value : (item?._id || ''); };
+      const updateGroups = () => { const item = leaderDistricts.find((districtItem) => String(districtItem._id) === String(district.value)); group.innerHTML = item?.groups?.length ? '<option value="">班を選択してください</option>' + item.groups.map((child) => `<option value="${escapeHtml(child._id)}">${escapeHtml(child.name.replace(item.name, ''))}</option>`).join('') : '<option value="">地区全体</option>'; hidden.value = item?.groups?.length ? group.value : (item?._id || ''); };
       district.addEventListener('change', updateGroups); group.addEventListener('change', () => { hidden.value = group.value || district.value; });
       hidden.closest('form')?.addEventListener('submit', () => { hidden.value = group.value || district.value; });
     }
@@ -155,10 +157,10 @@
       const label = officerDistrictSelect.closest('label');
       const hidden = document.createElement('input'); hidden.type = 'hidden'; hidden.name = 'districtGroupId'; officerDistrictSelect.remove(); label.append(hidden);
       const district = document.createElement('select'), group = document.createElement('select');
-      district.required = true; district.innerHTML = '<option value="">地区を選択してください</option>' + leaderDistricts.map((item) => `<option value="${item._id}">${item.name}</option>`).join('');
+      district.required = true; district.innerHTML = '<option value="">地区を選択してください</option>' + leaderDistricts.map((item) => `<option value="${escapeHtml(item._id)}">${escapeHtml(item.name)}</option>`).join('');
       group.innerHTML = '<option value="">班を選択してください</option>';
       const groupLabel = document.createElement('label'); groupLabel.textContent = '班'; groupLabel.append(group); label.after(groupLabel); label.append(district);
-      const updateGroups = () => { const item = leaderDistricts.find((districtItem) => String(districtItem._id) === String(district.value)); group.innerHTML = item?.groups?.length ? '<option value="">班を選択してください</option>' + item.groups.map((child) => `<option value="${child._id}">${child.name.replace(item.name, '')}</option>`).join('') : '<option value="">地区全体</option>'; hidden.value = item?.groups?.length ? group.value : (item?._id || ''); };
+      const updateGroups = () => { const item = leaderDistricts.find((districtItem) => String(districtItem._id) === String(district.value)); group.innerHTML = item?.groups?.length ? '<option value="">班を選択してください</option>' + item.groups.map((child) => `<option value="${escapeHtml(child._id)}">${escapeHtml(child.name.replace(item.name, ''))}</option>`).join('') : '<option value="">地区全体</option>'; hidden.value = item?.groups?.length ? group.value : (item?._id || ''); };
       district.addEventListener('change', updateGroups); group.addEventListener('change', () => { hidden.value = group.value || district.value; });
       hidden.closest('form')?.addEventListener('submit', () => { hidden.value = group.value || district.value; });
     }
@@ -171,22 +173,22 @@
       const q = input.value.normalize('NFKC').toLocaleLowerCase('ja');
       document.querySelectorAll(`[data-link-results="${input.dataset.linkSearch}"] [data-link-candidate]`).forEach((row) => { row.hidden = !row.dataset.search.normalize('NFKC').toLocaleLowerCase('ja').includes(q); });
     }));
-    const editableOfficerRecords = <%- JSON.stringify(typeof officerRecords !== 'undefined' ? officerRecords : []) %>;
-    const editableLeaderRecords = <%- JSON.stringify(typeof leaderRecords !== 'undefined' ? leaderRecords : []) %>;
-    const roleOptions = <%- JSON.stringify(typeof roles !== 'undefined' ? roles : []) %>;
-    const departmentOptions = <%- JSON.stringify(typeof departments !== 'undefined' ? departments : []) %>;
-    const districtOptions = <%- JSON.stringify(typeof leaderDistricts !== 'undefined' ? leaderDistricts : []) %>;
+    const editableOfficerRecords = <%- include('partials/script-json', { value: typeof officerRecords !== 'undefined' ? officerRecords : [] }) %>;
+    const editableLeaderRecords = <%- include('partials/script-json', { value: typeof leaderRecords !== 'undefined' ? leaderRecords : [] }) %>;
+    const roleOptions = <%- include('partials/script-json', { value: typeof roles !== 'undefined' ? roles : [] }) %>;
+    const departmentOptions = <%- include('partials/script-json', { value: typeof departments !== 'undefined' ? departments : [] }) %>;
+    const districtOptions = <%- include('partials/script-json', { value: typeof leaderDistricts !== 'undefined' ? leaderDistricts : [] }) %>;
     const openEditDialog = (record, isLeader, articleCsrf) => {
       if (!record || !record._id) return;
       const dialog = document.createElement('dialog'); dialog.className = 'officer-dialog record-edit-dialog';
       const id = record._id, prefix = isLeader ? 'leaders' : 'officers';
       const districts = districtOptions.flatMap((district) => [{ ...district, display: district.name }, ...(district.groups || []).map((group) => ({ ...group, display: `${district.name} ${group.name.replace(district.name, '')}` }))]);
-      dialog.innerHTML = `<div class="dialog-heading"><h3>${isLeader ? '班長' : '役員'}を編集</h3><button type="button" class="dialog-close">×</button></div><form method="post" class="resident-officer-form" action="${location.pathname.replace(/\/manage\/annual.*/, '')}/manage/annual/${prefix}/${id}/update"><input type="hidden" name="returnTo" value="annual">${isLeader ? '' : `<label>役職<select name="roleId"><option value="">選択してください（任意）</option>${roleOptions.map((role) => `<option value="${role._id}" ${String(record.role?._id || record.role) === String(role._id) ? 'selected' : ''}>${role.name}</option>`).join('')}</select></label><label>部会<select name="departmentId" required><option value="">選択してください</option>${departmentOptions.map((department) => `<option value="${department._id}" ${String(record.department?._id || record.department) === String(department._id) ? 'selected' : ''}>${department.name}</option>`).join('')}</select></label>`}<label>地区<select data-edit-district required><option value="">地区を選択してください</option>${districtOptions.map((item) => `<option value="${item._id}">${item.name}</option>`).join('')}</select></label><label>班<select name="groupId" data-edit-group><option value="">班を選択してください</option></select></label><input type="hidden" name="districtId" data-edit-district-id><input type="hidden" name="districtGroupId" data-edit-location><label>氏名<input name="name" value="${record.name || record.representative?.displayname || ''}" required></label><label>氏名よみ<input name="nameKana" value="${record.nameKana || ''}" required></label><label>電話番号<input name="phone" value="${record.phone || ''}" type="tel"></label><label>携帯電話番号<input name="mobilePhone" value="${record.mobilePhone || ''}" type="tel"></label><input type="hidden" name="_csrf" value="${articleCsrf}"><div class="form-actions"><button type="button" class="button button-quiet dialog-cancel">キャンセル</button><button class="button button-primary">保存</button></div></form>`;
+      dialog.innerHTML = `<div class="dialog-heading"><h3>${isLeader ? '班長' : '役員'}を編集</h3><button type="button" class="dialog-close">×</button></div><form method="post" class="resident-officer-form" action="${escapeHtml(`${location.pathname.replace(/\/manage\/annual.*/, '')}/manage/annual/${prefix}/${encodeURIComponent(id)}/update`)}"><input type="hidden" name="returnTo" value="annual">${isLeader ? '' : `<label>役職<select name="roleId"><option value="">選択してください（任意）</option>${roleOptions.map((role) => `<option value="${escapeHtml(role._id)}" ${String(record.role?._id || record.role) === String(role._id) ? 'selected' : ''}>${escapeHtml(role.name)}</option>`).join('')}</select></label><label>部会<select name="departmentId" required><option value="">選択してください</option>${departmentOptions.map((department) => `<option value="${escapeHtml(department._id)}" ${String(record.department?._id || record.department) === String(department._id) ? 'selected' : ''}>${escapeHtml(department.name)}</option>`).join('')}</select></label>`}<label>地区<select data-edit-district required><option value="">地区を選択してください</option>${districtOptions.map((item) => `<option value="${escapeHtml(item._id)}">${escapeHtml(item.name)}</option>`).join('')}</select></label><label>班<select name="groupId" data-edit-group><option value="">班を選択してください</option></select></label><input type="hidden" name="districtId" data-edit-district-id><input type="hidden" name="districtGroupId" data-edit-location><label>氏名<input name="name" value="${escapeHtml(record.name || record.representative?.displayname || '')}" required></label><label>氏名よみ<input name="nameKana" value="${escapeHtml(record.nameKana || '')}" required></label><label>電話番号<input name="phone" value="${escapeHtml(record.phone || '')}" type="tel"></label><label>携帯電話番号<input name="mobilePhone" value="${escapeHtml(record.mobilePhone || '')}" type="tel"></label><input type="hidden" name="_csrf" value="${escapeHtml(articleCsrf)}"><div class="form-actions"><button type="button" class="button button-quiet dialog-cancel">キャンセル</button><button class="button button-primary">保存</button></div></form>`;
       const addressLabel = document.createElement('label'); addressLabel.textContent = '住所'; const addressInput = document.createElement('input'); addressInput.name = 'address'; addressInput.type = 'text'; addressInput.value = record.address || ''; addressLabel.append(addressInput); dialog.querySelector('input[name="name"]')?.closest('label')?.before(addressLabel);
       const districtSelect = dialog.querySelector('[data-edit-district]'), groupSelect = dialog.querySelector('[data-edit-group]'), districtId = dialog.querySelector('[data-edit-district-id]'), locationField = dialog.querySelector('[data-edit-location]');
       const selectedDistrict = String(record.district?._id || record.district || (record.group?.parentDistrict || record.districtGroup?.parentDistrict) || record.districtGroup?._id || '');
       const selectedGroup = String(record.group?._id || record.group || (record.districtGroup?.parentDistrict ? record.districtGroup?._id : '') || '');
-      const refreshGroups = () => { const item = districtOptions.find((entry) => String(entry._id) === String(districtSelect.value)); groupSelect.innerHTML = item?.groups?.length ? '<option value="">班を選択してください</option>' + item.groups.map((child) => `<option value="${child._id}">${child.name.replace(item.name, '')}</option>`).join('') : '<option value="">地区全体</option>'; groupSelect.required = Boolean(item?.groups?.length); groupSelect.value = selectedGroup || ''; districtId.value = districtSelect.value; locationField.value = groupSelect.value || districtSelect.value; };
+      const refreshGroups = () => { const item = districtOptions.find((entry) => String(entry._id) === String(districtSelect.value)); groupSelect.innerHTML = item?.groups?.length ? '<option value="">班を選択してください</option>' + item.groups.map((child) => `<option value="${escapeHtml(child._id)}">${escapeHtml(child.name.replace(item.name, ''))}</option>`).join('') : '<option value="">地区全体</option>'; groupSelect.required = Boolean(item?.groups?.length); groupSelect.value = selectedGroup || ''; districtId.value = districtSelect.value; locationField.value = groupSelect.value || districtSelect.value; };
       districtSelect.value = selectedDistrict; districtSelect.addEventListener('change', () => { refreshGroups(); }); groupSelect.addEventListener('change', () => { districtId.value = districtSelect.value; locationField.value = groupSelect.value || districtSelect.value; }); refreshGroups();
       dialog.querySelector('.dialog-close').onclick = () => dialog.close(); dialog.querySelector('.dialog-cancel').onclick = () => dialog.close(); document.body.append(dialog); dialog.showModal();
     };
@@ -211,20 +213,25 @@
       const linkButton = actions?.querySelector('[data-open-link-dialog], [data-open-leader-link]');
       if (linked && actions && linkButton) { const tag = document.createElement('span'); tag.className = 'member-linked-tag'; tag.textContent = linked.textContent.trim().replace(/^紐付け済み：?\s*/, ''); actions.insertBefore(tag, linkButton); linkButton.classList.add('is-linked'); linked.remove(); }
     });
-    // 班長の登録・編集でエラーになったときは、班長タブを開き、入力値を戻したダイアログにエラー内容を表示する。
-    const annualFormError = <%- JSON.stringify(formError || null).replace(/</g, '\\u003c') %>;
+    // 役員・班長の登録・編集でエラーになったときは、該当タブを開き、入力値を戻したダイアログにエラー内容を表示する。
+    const annualFormError = <%- include('partials/script-json', { value: formError || null }) %>;
     if (annualFormError) {
-      document.querySelector(`[data-annual-tab="${annualFormError.panel || 'leaders'}"]`)?.click();
+      const isOfficer = annualFormError.kind === 'officer';
+      document.querySelector(`[data-annual-tab="${annualFormError.panel || (isOfficer ? 'officers' : 'leaders')}"]`)?.click();
       const values = annualFormError.values || {};
+      const textFields = ['address', 'name', 'nameKana', 'phone', 'mobilePhone'];
+      const restoreInputs = (dialog) => { for (const field of textFields) { const input = dialog?.querySelector(`input[name="${field}"]`); if (input && values[field] !== undefined) input.value = values[field]; } };
+      const restoreSelects = (dialog) => { for (const field of ['roleId', 'departmentId']) { const select = dialog?.querySelector(`select[name="${field}"]`); if (select && values[field] !== undefined && [...select.options].some((option) => option.value === values[field])) select.value = values[field]; } };
       const showErrorIn = (dialog) => {
         const form = dialog?.querySelector('form'); if (!form) return;
         const box = document.createElement('div'); box.className = 'alert alert-error'; box.setAttribute('role', 'alert'); box.textContent = annualFormError.message; form.prepend(box);
       };
-      if (annualFormError.form === 'new-leader') {
-        const dialog = document.getElementById('new-leader-dialog');
+      if (annualFormError.form === 'new-leader' || annualFormError.form === 'new-officer') {
+        const dialog = document.getElementById(isOfficer ? 'new-officer-dialog' : 'new-leader-dialog');
         if (dialog) {
-          for (const field of ['address', 'name', 'nameKana', 'phone', 'mobilePhone']) { const input = dialog.querySelector(`input[name="${field}"]`); if (input && values[field] !== undefined) input.value = values[field]; }
-          const [districtSelect, groupSelect] = dialog.querySelectorAll('select');
+          restoreInputs(dialog); restoreSelects(dialog);
+          // 地区・班の選択欄はスクリプトで作られた name なしの select（地区、班の順）。
+          const [districtSelect, groupSelect] = dialog.querySelectorAll('select:not([name])');
           const selectedId = String(values.groupId || values.districtGroupId || '');
           const parent = leaderDistricts.find((item) => String(item._id) === selectedId || (item.groups || []).some((child) => String(child._id) === selectedId));
           if (districtSelect && parent) {
@@ -233,14 +240,13 @@
           }
           showErrorIn(dialog); dialog.showModal();
         }
-      } else if (annualFormError.form === 'edit-leader') {
-        const record = editableLeaderRecords.find((item) => String(item._id) === String(annualFormError.recordId));
+      } else if (annualFormError.form === 'edit-leader' || annualFormError.form === 'edit-officer') {
+        const record = (isOfficer ? editableOfficerRecords : editableLeaderRecords).find((item) => String(item._id) === String(annualFormError.recordId));
         if (record) {
           const hasLocation = Boolean(values.districtId || values.groupId || values.districtGroupId);
-          openEditDialog(hasLocation ? { ...record, district: values.districtId || values.districtGroupId, group: values.groupId || null, districtGroup: null } : record, true, '<%= csrfToken %>');
+          openEditDialog(hasLocation ? { ...record, district: values.districtId || values.districtGroupId, group: values.groupId || null, districtGroup: null } : record, !isOfficer, '<%= csrfToken %>');
           const dialog = [...document.querySelectorAll('dialog.record-edit-dialog')].at(-1);
-          for (const field of ['address', 'name', 'nameKana', 'phone', 'mobilePhone']) { const input = dialog?.querySelector(`input[name="${field}"]`); if (input && values[field] !== undefined) input.value = values[field]; }
-          showErrorIn(dialog);
+          restoreInputs(dialog); restoreSelects(dialog); showErrorIn(dialog);
         }
       }
       document.querySelector('[data-annual-form-error]')?.scrollIntoView({ block: 'nearest' });

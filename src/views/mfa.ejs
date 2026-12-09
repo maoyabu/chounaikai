@@ -55,7 +55,7 @@
           </form>
         </details>
       <% }) %>
-      <p><a href="/dashboard">ホームに戻る</a></p>
+      <% if (typeof currentUser !== 'undefined' && currentUser?.isAdmin) { %><p><a href="/admin">管理者メニューに戻る</a></p><% } else { %><p><a href="/dashboard">ホームに戻る</a></p><% } %>
     <% } %>
     <form action="/mfa/logout" method="post" class="mfa-logout"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button type="submit" class="button button-quiet">ログアウト</button></form>
   </section>

@@ -31,5 +31,5 @@
     <label>使用者<input name="usedBy" value="<%= entry?.usedBy || '' %>" placeholder="未入力の場合は入力者"></label>
     <div class="form-actions"><% if (!editing) { %><button class="button button-primary" name="continue" value="1">保存して続けて入力</button><% } %><button class="button button-primary"><%= editing ? '更新' : '保存' %></button></div>
   </form>
-<script type="application/json" data-finance-budgets><%- JSON.stringify(budgets.map(row => ({ year: String(row.year), cf: row.cf, name: row.expense_item || row.income_item || '', department: (row.cf === '収入' ? row.income_category : row.expense_department_name || row.expense_department) || '未設定', details: row.details || [] })).filter(row => row.name)).replace(/</g, '\\u003c') %></script>
+<script type="application/json" data-finance-budgets><%- include('script-json', { value: budgets.map(row => ({ year: String(row.year), cf: row.cf, name: row.expense_item || row.income_item || '', department: (row.cf === '収入' ? row.income_category : row.expense_department_name || row.expense_department) || '未設定', details: row.details || [] })).filter(row => row.name) }) %></script>
 </div>

@@ -1,7 +1,7 @@
 <%- include('partials/head') %>
 <%- include('partials/header') %>
 <main class="page-shell page-narrow">
-  <a class="back-link" href="/dashboard">← ホームへ戻る</a>
+  <% if (typeof currentUser !== 'undefined' && currentUser?.isAdmin) { %><a class="back-link" href="/admin">← 管理者メニューへ戻る</a><% } else { %><a class="back-link" href="/dashboard">← ホームへ戻る</a><% } %>
   <div class="page-heading"><div><p class="eyebrow">ACCOUNT</p><h1>プロフィール</h1><p>本人のプロフィールと、町内会に登録した世帯情報を管理します。</p></div></div>
   <% if (notice) { %><div class="alert alert-success"><%= notice %></div><% } %>
   <% if (formError) { %><div class="alert alert-error"><%= formError %></div><% } %>
@@ -229,5 +229,5 @@
   document.querySelectorAll('[data-close-member-dialog]').forEach((button) => button.addEventListener('click', () => button.closest('dialog')?.close()));
   document.querySelectorAll('.household-member-dialog').forEach((dialog) => dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); }));
 </script>
-<script><% availableRegistrations.forEach(({ locationOptions }) => { %>{const locations=<%- JSON.stringify(locationOptions || []) %>,district=document.querySelector('.profile-registration-district'),group=document.querySelector('.profile-registration-group'),hidden=document.querySelector('.profile-registration-location');if(district&&group&&hidden){const refresh=()=>{const item=locations.find(x=>String(x._id)===String(district.value)),groups=locations.filter(x=>String(x.parentDistrict)===String(district.value));group.innerHTML=groups.length?'<option value="">選択してください</option>'+groups.map(x=>`<option value="${x._id}">${x.label.replace(item?.label||'','')}</option>`).join(''):'<option value="">地区全体</option>';group.required=Boolean(groups.length);hidden.value=group.value||district.value;};district.addEventListener('change',refresh);group.addEventListener('change',()=>{hidden.value=group.value||district.value;});refresh();}}<% }) %></script>
+<script><% availableRegistrations.forEach(({ locationOptions }) => { %>{const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);const locations=<%- include('partials/script-json', { value: locationOptions || [] }) %>,district=document.querySelector('.profile-registration-district'),group=document.querySelector('.profile-registration-group'),hidden=document.querySelector('.profile-registration-location');if(district&&group&&hidden){const refresh=()=>{const item=locations.find(x=>String(x._id)===String(district.value)),groups=locations.filter(x=>String(x.parentDistrict)===String(district.value));group.innerHTML=groups.length?'<option value="">選択してください</option>'+groups.map(x=>`<option value="${escapeHtml(x._id)}">${escapeHtml(x.label.replace(item?.label||'',''))}</option>`).join(''):'<option value="">地区全体</option>';group.required=Boolean(groups.length);hidden.value=group.value||district.value;};district.addEventListener('change',refresh);group.addEventListener('change',()=>{hidden.value=group.value||district.value;});refresh();}}<% }) %></script>
 <%- include('partials/foot') %>

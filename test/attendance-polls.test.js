@@ -74,7 +74,7 @@ test('回答ページは他人のコメントを受け取らず、本人回答�
 test('管理ページは候補カレンダーと安全なJSONを生成し、通知は回答ページへ進む',async()=>{
  const association={_id:id(),name:'町内会'}; const p={_id:id(),title:'</script><script>alert(1)</script>',candidates:[{date:'2026-12-01'}],deadline:now};
  const html=await ejs.renderFile('src/views/attendance-manage.ejs',{title:'出欠',...context,scope:undefined,pollScope:context.scope,association,group:null,districtGroup:null,districtGroups:[],polls:[p],base:'/attendance',scopeQuery:'',assetVersion:'test',currentUser:null,currentPath:'/',csrfToken:'token'});
- assert.ok(!html.includes(p.title));assert.ok(html.includes('\\u003c/script>'));
+ assert.ok(!html.includes(p.title));assert.ok(html.includes('\\u003c/script\\u003e'));
  assert.equal(notificationAction({type:'attendance_poll',association:association._id,relatedId:p._id}).actionUrl,`/associations/${association._id}/attendance/${p._id}`);
 });
 

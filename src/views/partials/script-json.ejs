@@ -1,0 +1,1 @@
+<%# <script> の中に埋め込むJSON。</script> や <!-- で抜け出せないよう、< > & と行区切り文字（U+2028/U+2029）を \uXXXX 表記にする。使い方: include('partials/script-json', { value }) -%><%- JSON.stringify(typeof value === 'undefined' ? null : value).replace(/[<>&\u2028\u2029]/g, (char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0')) %>

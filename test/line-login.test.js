@@ -300,7 +300,7 @@ test('actual application mounts LINE routes with common locals, CSRF, security h
     assert.match(page.text, /LINEでログイン/);
     assert.match(page.headers.get('content-security-policy'), /form-action[^;]*https:\/\/access.line.me/);
     const csrf = /name="_csrf" value="([^"]+)"/.exec(page.text)[1];
-    assert.equal((await request('/login', { identifier: 'resident', password: 'correct', _csrf: csrf })).location, '/dashboard');
+    assert.equal((await request('/login', { identifier: 'resident', password: 'correct', _csrf: csrf })).location, '/admin'); // fixture のユーザーはシステム管理者
     const settings = await request('/profile/line');
     assert.equal(settings.status, 200);
     assert.match(settings.text, /LINEは連携されていません/);

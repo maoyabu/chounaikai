@@ -69,7 +69,7 @@ export const createPasskeyRouter = service => {
       req.session.notificationPromptPending = true;
       // System administrators have no resident onboarding to complete. Resolve
       // their destination here, including the return path after MFA.
-      const destination = user.isAdmin ? '/dashboard' : '/login/complete';
+      const destination = user.isAdmin ? '/admin' : '/login/complete';
       const state = await recordPrimaryAuth(req, user, destination);
       const nextUrl = state.required || state.credential?.enabledAt ? (state.credential?.enabledAt ? '/mfa/verify' : '/mfa/setup') : destination;
       await save(req);
