@@ -67,6 +67,31 @@ const redirectRecordList = (req, res, fiscalYear, kind) => {
   return res.redirect(`/associations/${req.params.associationId}/manage${page ? `/${page}?year=${fiscalYear}` : ''}`);
 };
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+// 年度設定の班長フォームで起きた入力・競合エラーは、汎用エラーページ（本番では内容が伏せられ、入力も失われる）
+// ではなく年度設定画面へ戻し、エラー内容と入力値を残したままダイアログを開き直す。
+const leaderFormFields = ['districtId', 'groupId', 'districtGroupId', 'address', 'name', 'nameKana', 'phone', 'mobilePhone'];
+const leaderFormFailure = (req, res, next, error, { fiscalYear, form, recordId }) => {
+  const status = Number(error?.status) || (error?.code === 11000 ? 409 : 500);
+  if (status >= 500 || !Number.isInteger(fiscalYear)) return next(error);
+  const message = error?.code === 11000 ? '選択した地区・班には、この年度の班長がすでに登録されています。班長一覧から既存の班長を編集するか、別の地区・班を選択してください。' : error.message;
+  const values = Object.fromEntries(leaderFormFields.filter((field) => typeof req.body?.[field] === 'string').map((field) => [field, req.body[field].slice(0, 200)]));
+  req.session.annualFormError = { message, panel: 'leaders', form, recordId: recordId ? String(recordId) : undefined, values };
+  return redirectAnnualSettings(res, req.params.associationId, fiscalYear);
+};
+const describeLocation = async (location) => {
+  const ids = [location.district, location.group].filter(Boolean);
+  const groups = await DistrictGroup.find({ _id: { $in: ids } }).select('name').lean();
+  const name = (value) => groups.find((item) => String(item._id) === String(value))?.name || '';
+  const district = name(location.district), group = name(location.group);
+  return group ? (group.startsWith(district) ? group : `${district} ${group}`) : district || '選択した地区・班';
+};
+const ensureLeaderLocationAvailable = async ({ associationId, fiscalYear, location, exceptId }) => {
+  const filter = { association: associationId, fiscalYear, districtGroup: location.districtGroup, ...(exceptId ? { _id: { $ne: exceptId } } : {}) };
+  if (!await AnnualLeaderAssignment.exists(filter)) return;
+  const existing = await AnnualLeaderAssignment.findOne(filter).populate('representative', 'displayname username').lean();
+  const who = existing?.name || existing?.representative?.displayname || existing?.representative?.username || '氏名未登録の班長';
+  throw fail(`${fiscalYear}年度の「${await describeLocation(location)}」には、すでに${who}さんが班長として登録されています。班長一覧から既存の班長を編集・削除するか、別の地区・班を選択してください。`, 409);
+};
 const resolveAnnualLocation = async ({ associationId, districtId, groupId, districtGroupId }) => {
   const legacyId = groupId || districtGroupId;
   if (!validId(legacyId)) return null;
@@ -201,7 +226,9 @@ managementRouter.get('/:associationId/manage/annual', requirePermission('associa
     const leaderRecords = await AnnualLeaderAssignment.find({ association: association._id, fiscalYear, cancelledAt: null }).populate('districtGroup', 'name parentDistrict').populate('district', 'name').populate('group', 'name parentDistrict').populate('representative', 'displayname username email').sort({ createdAt: 1 }).lean();
     const leaderChildren = await DistrictGroup.find({ association: association._id, parentDistrict: { $exists: true }, active: true }).sort({ sortOrder: 1, createdAt: 1, name: 1 }).lean();
     const leaderDistricts = districtGroups.map((district) => ({ ...district, groups: leaderChildren.filter((group) => String(group.parentDistrict) === String(district._id)) }));
-    return res.render('association-annual-settings', { title: `${association.name}年度設定`, association, fiscalYear, memberships, householdRepresentatives, officers, officerRecords: officers, officerCandidates, leaderRecords, leaderCandidates, leaderDistricts, roles, departments, districtGroups, leaderAssignments, departmentPlans });
+    const annualFormError = req.session?.annualFormError || null;
+    if (req.session) delete req.session.annualFormError;
+    return res.render('association-annual-settings', { title: `${association.name}年度設定`, annualFormError, association, fiscalYear, memberships, householdRepresentatives, officers, officerRecords: officers, officerCandidates, leaderRecords, leaderCandidates, leaderDistricts, roles, departments, districtGroups, leaderAssignments, departmentPlans });
   } catch (error) { return next(error); }
 });
 
@@ -744,31 +771,46 @@ managementRouter.post('/:associationId/manage/annual/officers/:officerId/delete'
 });
 
 managementRouter.post('/:associationId/manage/annual/leaders/:leaderId/update', requirePermission('role.manage'), verifyCsrfToken, async (req, res, next) => {
+  let fiscalYear;
   try {
     const leader = await AnnualLeaderAssignment.findOne({ _id: req.params.leaderId, association: req.params.associationId });
     if (!leader) throw fail('班長を確認できません。', 404);
-    if (req.body.groupId || req.body.districtGroupId) { const location = await resolveAnnualLocation({ associationId: req.params.associationId, districtId: req.body.districtId, groupId: req.body.groupId, districtGroupId: req.body.districtGroupId }); if (!location) throw fail('地区・班を確認できません。'); Object.assign(leader, location); }
+    fiscalYear = leader.fiscalYear;
+    if (req.body.groupId || req.body.districtGroupId) {
+      const location = await resolveAnnualLocation({ associationId: req.params.associationId, districtId: req.body.districtId, groupId: req.body.groupId, districtGroupId: req.body.districtGroupId });
+      if (!location) throw fail('地区・班を確認できません。地区と班を選び直してください。');
+      if (String(location.districtGroup) !== String(leader.districtGroup)) await ensureLeaderLocationAvailable({ associationId: req.params.associationId, fiscalYear, location, exceptId: leader._id });
+      Object.assign(leader, location);
+    }
     for (const field of ['name', 'nameKana', 'address', 'phone', 'mobilePhone']) if (req.body[field] !== undefined) leader[field] = String(req.body[field] || '').trim();
+    const missing = [['name', '氏名'], ['nameKana', '氏名よみ']].filter(([field]) => req.body[field] !== undefined && !leader[field]).map(([, label]) => label);
+    if (missing.length) throw fail(`未入力の項目があります：${missing.join('、')}`);
     await leader.save(); req.session.notice = '班長情報を更新しました。'; return redirectRecordList(req, res, leader.fiscalYear, 'leaders');
-  } catch (error) { return next(error); }
+  } catch (error) { return leaderFormFailure(req, res, next, error, { fiscalYear, form: 'edit-leader', recordId: req.params.leaderId }); }
 });
 
 managementRouter.post('/:associationId/manage/leaders/create', requirePermission('role.manage'), verifyCsrfToken, async (req, res, next) => {
+  const fiscalYear = Number(req.body.fiscalYear);
   try {
-    const fiscalYear = Number(req.body.fiscalYear), name = String(req.body.name || '').trim(), nameKana = String(req.body.nameKana || '').trim();
+    const name = String(req.body.name || '').trim(), nameKana = String(req.body.nameKana || '').trim();
+    if (!Number.isInteger(fiscalYear) || fiscalYear < 2000 || fiscalYear > 2200) throw fail('年度を確認できません。画面を再読み込みしてからもう一度登録してください。');
     const location = await resolveAnnualLocation({ associationId: req.params.associationId, districtId: req.body.districtId, groupId: req.body.groupId, districtGroupId: req.body.districtGroupId });
-    if (!Number.isInteger(fiscalYear) || !location || !name || !nameKana) throw fail('地区・班、氏名、氏名よみを正しく入力してください。');
-    if (await AnnualLeaderAssignment.exists({ association: req.params.associationId, fiscalYear, districtGroup: location.districtGroup, cancelledAt: null })) throw fail('選択した地区・班はすでに設定されています。', 409);
+    const missing = [!location && '地区・班', !name && '氏名', !nameKana && '氏名よみ'].filter(Boolean);
+    if (missing.length) throw fail(`未入力の項目があります：${missing.join('、')}${!location && (req.body.groupId || req.body.districtGroupId) ? '（選択した地区・班が見つかりません。地区と班を選び直してください）' : ''}`);
+    await ensureLeaderLocationAvailable({ associationId: req.params.associationId, fiscalYear, location });
     const leader = await AnnualLeaderAssignment.create({ association: req.params.associationId, fiscalYear, ...location, name, nameKana, address: String(req.body.address || '').trim(), phone: String(req.body.phone || '').trim(), mobilePhone: String(req.body.mobilePhone || '').trim(), assignedBy: req.user._id });
     await audit({ association: req.params.associationId, actor: req.user._id, action: 'district_leader.created', targetType: 'AnnualLeaderAssignment', targetId: leader._id, after: { fiscalYear, name, districtGroup: location.districtGroup }, req });
     req.session.notice = '班長を登録しました。'; return redirectAnnualSettings(res, req.params.associationId, fiscalYear);
-  } catch (error) { return next(error); }
+  } catch (error) { return leaderFormFailure(req, res, next, error, { fiscalYear, form: 'new-leader' }); }
 });
 
 managementRouter.post('/:associationId/manage/leaders/:leaderId/link', requirePermission('role.manage'), verifyCsrfToken, async (req, res, next) => {
   try {
     return await handleLocationLink(req, res, { kind: 'leader', recordId: req.params.leaderId, manager: true });
-  } catch (error) { return next(error); }
+  } catch (error) {
+    const leader = mongoose.isValidObjectId(req.params.leaderId) ? await AnnualLeaderAssignment.findOne({ _id: req.params.leaderId, association: req.params.associationId }).select('fiscalYear').lean().catch(() => null) : null;
+    return leaderFormFailure(req, res, next, error, { fiscalYear: leader?.fiscalYear, form: 'link-leader', recordId: req.params.leaderId });
+  }
 });
 
 managementRouter.post('/:associationId/manage/leaders', requirePermission('organization.manage'), verifyCsrfToken, async (req, res, next) => {

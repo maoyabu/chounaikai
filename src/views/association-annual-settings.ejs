@@ -2,6 +2,8 @@
 <%- include('partials/header') %>
 <main class="page-shell annual-settings-shell">
   <% if (notice) { %><div class="alert alert-success"><%= notice %></div><% } %>
+  <% const formError = typeof annualFormError !== 'undefined' ? annualFormError : null; %>
+  <% if (formError?.message) { %><div class="alert alert-error" role="alert" data-annual-form-error><strong>班長を保存できませんでした。</strong> <%= formError.message %><% if (formError.form !== 'link-leader') { %><br><small>入力内容は残してあります。内容を直してもう一度保存してください。</small><% } %></div><% } %>
   <a class="back-link" href="/associations/<%= association._id %>/manage">← 運営管理へ戻る</a>
   <section class="page-heading annual-heading"><div><p class="eyebrow">年度設定</p><h1><select class="annual-title-year-selector" aria-label="年度を選択" onchange="window.location.href='?year='+this.value"><% for (let year = fiscalYear - 2; year <= fiscalYear + 2; year++) { %><option value="<%= year %>" <%= year === fiscalYear ? 'selected' : '' %>><%= year %>年度</option><% } %></select>の運営体制</h1><p>前年度末に次年度の役員・班長を設定できます。</p></div><div class="annual-heading-actions"></div></section>
   <div class="management-tabs" role="tablist"><button type="button" role="tab" data-annual-tab="officers">役員の選定・設定</button><button type="button" role="tab" data-annual-tab="leaders">班長の設定</button><button type="button" role="tab" data-annual-tab="plans">部会の事業計画</button><button type="button" role="tab" data-annual-tab="fee">町内会費</button></div>
@@ -209,6 +211,40 @@
       const linkButton = actions?.querySelector('[data-open-link-dialog], [data-open-leader-link]');
       if (linked && actions && linkButton) { const tag = document.createElement('span'); tag.className = 'member-linked-tag'; tag.textContent = linked.textContent.trim().replace(/^紐付け済み：?\s*/, ''); actions.insertBefore(tag, linkButton); linkButton.classList.add('is-linked'); linked.remove(); }
     });
+    // 班長の登録・編集でエラーになったときは、班長タブを開き、入力値を戻したダイアログにエラー内容を表示する。
+    const annualFormError = <%- JSON.stringify(formError || null).replace(/</g, '\\u003c') %>;
+    if (annualFormError) {
+      document.querySelector(`[data-annual-tab="${annualFormError.panel || 'leaders'}"]`)?.click();
+      const values = annualFormError.values || {};
+      const showErrorIn = (dialog) => {
+        const form = dialog?.querySelector('form'); if (!form) return;
+        const box = document.createElement('div'); box.className = 'alert alert-error'; box.setAttribute('role', 'alert'); box.textContent = annualFormError.message; form.prepend(box);
+      };
+      if (annualFormError.form === 'new-leader') {
+        const dialog = document.getElementById('new-leader-dialog');
+        if (dialog) {
+          for (const field of ['address', 'name', 'nameKana', 'phone', 'mobilePhone']) { const input = dialog.querySelector(`input[name="${field}"]`); if (input && values[field] !== undefined) input.value = values[field]; }
+          const [districtSelect, groupSelect] = dialog.querySelectorAll('select');
+          const selectedId = String(values.groupId || values.districtGroupId || '');
+          const parent = leaderDistricts.find((item) => String(item._id) === selectedId || (item.groups || []).some((child) => String(child._id) === selectedId));
+          if (districtSelect && parent) {
+            districtSelect.value = String(parent._id); districtSelect.dispatchEvent(new Event('change'));
+            if (groupSelect && String(parent._id) !== selectedId) { groupSelect.value = selectedId; groupSelect.dispatchEvent(new Event('change')); }
+          }
+          showErrorIn(dialog); dialog.showModal();
+        }
+      } else if (annualFormError.form === 'edit-leader') {
+        const record = editableLeaderRecords.find((item) => String(item._id) === String(annualFormError.recordId));
+        if (record) {
+          const hasLocation = Boolean(values.districtId || values.groupId || values.districtGroupId);
+          openEditDialog(hasLocation ? { ...record, district: values.districtId || values.districtGroupId, group: values.groupId || null, districtGroup: null } : record, true, '<%= csrfToken %>');
+          const dialog = [...document.querySelectorAll('dialog.record-edit-dialog')].at(-1);
+          for (const field of ['address', 'name', 'nameKana', 'phone', 'mobilePhone']) { const input = dialog?.querySelector(`input[name="${field}"]`); if (input && values[field] !== undefined) input.value = values[field]; }
+          showErrorIn(dialog);
+        }
+      }
+      document.querySelector('[data-annual-form-error]')?.scrollIntoView({ block: 'nearest' });
+    }
   </script>
 </main>
 <%- include('partials/foot') %>
