@@ -8,6 +8,7 @@ import { AssociationMembership } from '../models/associationMembership.js';
 import { AnnualOfficer } from '../models/annualOfficer.js';
 import { RoleDefinition, RoleAssignment } from '../models/role.js';
 import { Notification } from '../models/notification.js';
+import { NotificationSettings, reminderDaysFor } from '../models/notificationSettings.js';
 import { loadQuestionBoxAccess } from './questionBoxService.js';
 import { runWithOptionalTransaction } from './associationService.js';
 
@@ -174,23 +175,56 @@ export const equipmentOfficerNotice = async ({ associationId, key, type, title, 
   const recipients = await AssociationMembership.find({ association: associationId, status: 'active', user: { $in: [...officers, ...managers].filter(Boolean) } }).distinct('user');
   if (!recipients.length) return;
   // 開発環境の単体 MongoDB はトランザクションを使えないため、使えないときは記録を消して元に戻す
+  // 送信済み（キー重複）で失敗したときに既存の記録まで消すと、次回また送ってしまうため、自分で作った記録だけ消す
+  let created = false;
   try {
     await runWithOptionalTransaction(async session => {
       await EquipmentReminder.create([{ key, association: associationId }], session ? { session } : {});
+      created = true;
       await Notification.insertMany(recipients.map(recipient => ({ association: associationId, recipient, type, title, body, relatedType: 'AssociationEquipment', relatedId })), session ? { session } : {});
-    }, () => EquipmentReminder.deleteOne({ key }));
+    }, () => created ? EquipmentReminder.deleteOne({ key }) : undefined);
   } catch (error) { if (error.code !== 11000) throw error; }
 };
+const dayNumber = date => Math.round(Date.parse(`${validEquipmentDate(date)}T00:00:00Z`) / 86400000);
+export const addDays = (date, days) => new Date((dayNumber(date) + days) * 86400000).toISOString().slice(0, 10);
+// 設定した「何日前」のうち、今日までに迎えた直近の1つを返す。停止中に両方を過ぎていても送るのは直近の1回だけ
+export const dueReminderDay = (days, today, target) => {
+  const left = dayNumber(target) - dayNumber(today);
+  if (left < 0) return null;
+  const due = days.filter(day => day >= left);
+  return due.length ? Math.min(...due) : null;
+};
+// 開始日（棚卸し月の1日）が今日から設定日数以内に来る棚卸し
+export const dueInventoryReminders = (settings, days, today) => {
+  const start = monthIndex(settings.inventoryStartMonth), interval = settings.inventoryIntervalMonths, last = addDays(today, Math.max(...days));
+  const reminders = [];
+  for (let month = monthIndex(today.slice(0, 7)); month <= monthIndex(last.slice(0, 7)); month++) {
+    if (month < start || (month - start) % interval) continue;
+    const period = monthString(month), startDate = `${period}-01`, day = dueReminderDay(days, today, startDate);
+    if (day !== null) reminders.push({ period, startDate, day, left: dayNumber(startDate) - dayNumber(today) });
+  }
+  return reminders;
+};
+const daysLeftText = left => left === 0 ? '本日' : `あと${left}日`;
+
 export const runEquipmentReminders = async (now = new Date()) => {
   const today = japanDate(now);
   const associations = await NeighborhoodAssociation.find({ status: 'active', deletedAt: null }).select('_id').lean();
   for (const association of associations) {
     const settings = await EquipmentSettings.findOne({ association: association._id }).lean();
     if (!settings) continue;
-    const period = reminderPeriod(settings, today);
-    if (period) await equipmentOfficerNotice({ associationId: association._id, key: `inventory:${association._id}:${period}`, type: 'equipment_inventory', title: `${period.replace('-', '年')}月の設備・備品棚卸し`, body: '保管場所ごとの棚卸しリストを確認してください。' });
-    const items = await AssociationEquipment.find({ association: association._id, deletedAt: null, wishlist: { $ne: true }, expiryDate: { $ne: '', $lte: addMonths(today, settings.expiryAlertMonths) }, quantity: { $gt: 0 } }).lean();
-    for (const item of items) if (item.expiryDate) await equipmentOfficerNotice({ associationId: association._id, key: `expiry:${item._id}:${item.expiryDate}`, type: 'equipment_expiry', title: `${item.name}の期限が近づいています`, body: `期限：${item.expiryDate}／保管場所：${item.place}`, relatedId: item._id });
+    const notificationSettings = await NotificationSettings.findOne({ association: association._id }).lean();
+    const inventoryDays = reminderDaysFor(notificationSettings, 'equipment_inventory'), expiryDays = reminderDaysFor(notificationSettings, 'equipment_expiry');
+    for (const { period, startDate, day, left } of dueInventoryReminders(settings, inventoryDays, today)) {
+      await equipmentOfficerNotice({ associationId: association._id, key: `inventory:${association._id}:${period}:d${day}`, type: 'equipment_inventory', title: `${period.replace('-', '年')}月の設備・備品棚卸し（${daysLeftText(left)}）`, body: `${startDate}から棚卸しが始まります。保管場所ごとの棚卸しリストを確認してください。` });
+    }
+    const items = await AssociationEquipment.find({ association: association._id, deletedAt: null, wishlist: { $ne: true }, expiryDate: { $gte: today, $lte: addDays(today, Math.max(...expiryDays)) }, quantity: { $gt: 0 } }).lean();
+    for (const item of items) {
+      if (!item.expiryDate) continue;
+      const day = dueReminderDay(expiryDays, today, item.expiryDate);
+      if (day === null) continue;
+      await equipmentOfficerNotice({ associationId: association._id, key: `expiry:${item._id}:${item.expiryDate}:d${day}`, type: 'equipment_expiry', title: `${item.name}の期限が近づいています（${daysLeftText(dayNumber(item.expiryDate) - dayNumber(today))}）`, body: `期限：${item.expiryDate}／保管場所：${item.place}`, relatedId: item._id });
+    }
   }
 };
 

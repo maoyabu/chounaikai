@@ -10,6 +10,7 @@
     "test:security": "node --test test/security-config.test.js test/security-http.test.js test/mfa.test.js test/privacy-audit.test.js test/production-errors.test.js test/personal-data.test.js",
     "test:personal-data": "node --test test/personal-data.test.js test/personal-data-mongo.test.js",
     "audit:legacy": "node scripts/auditLegacyData.js",
+    "equipment:cleanup-notifications": "node scripts/cleanupDuplicateEquipmentNotifications.js",
     "personal-data:migrate": "node scripts/migratePersonalData.js",
     "security:check": "node src/cli/checkSecurityConfig.js"
   },

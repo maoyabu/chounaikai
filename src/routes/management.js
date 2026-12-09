@@ -15,7 +15,7 @@ import { Department, DistrictGroup, Household, HouseholdMember } from '../models
 import { RoleAssignment, RoleDefinition } from '../models/role.js';
 import { AnnualLeaderAssignment } from '../models/annualLeaderAssignment.js';
 import { Notification } from '../models/notification.js';
-import { NotificationSettings, notificationCategories } from '../models/notificationSettings.js';
+import { NotificationSettings, notificationCategories, defaultNotificationChannel, reminderDayCategories, reminderDaysFor, reminderDaysValues, MAX_REMINDER_DAYS } from '../models/notificationSettings.js';
 import { queueNotice, notifyDepartmentPlan } from '../services/notificationRecipients.js';
 import { AnnualOfficer } from '../models/annualOfficer.js';
 import { AnnualDepartmentPlan } from '../models/annualDepartmentPlan.js';
@@ -34,13 +34,25 @@ managementRouter.get('/:associationId/manage/notifications', requirePermission('
     const association = await NeighborhoodAssociation.findById(req.params.associationId).lean();
     if (!association) return res.sendStatus(404);
     const settings = await NotificationSettings.findOne({ association: association._id }).lean();
-    res.render('notification-settings', { title: '通知設定', association, categories: notificationCategories, channels: settings?.channels || {} });
+    res.render('notification-settings', notificationSettingsView(association, settings));
   } catch (error) { next(error); }
+});
+const notificationSettingsView = (association, settings, formError = null) => ({
+  title: '通知設定', association, categories: notificationCategories, channels: settings?.channels || {}, defaultChannel: defaultNotificationChannel,
+  reminderDayCategories, reminderDays: Object.fromEntries(Object.keys(reminderDayCategories).map(key => [key, reminderDaysFor(settings, key)])), maxReminderDays: MAX_REMINDER_DAYS, formError
 });
 managementRouter.post('/:associationId/manage/notifications', requirePermission('association.manage'), verifyCsrfToken, async (req, res, next) => {
   try {
     const channels = Object.fromEntries(notificationCategories.map(([key]) => [key, { push: req.body[`${key}_push`] === 'on', email: req.body[`${key}_email`] === 'on' }]));
-    await NotificationSettings.findOneAndUpdate({ association: req.params.associationId }, { $set: { channels } }, { upsert: true, runValidators: true });
+    const reminderDays = {};
+    try { for (const key of Object.keys(reminderDayCategories)) { const days = reminderDaysValues(req.body, key); if (days) reminderDays[`reminderDays.${key}`] = days; } }
+    catch (error) {
+      if (error.status !== 400) throw error;
+      const association = await NeighborhoodAssociation.findById(req.params.associationId).lean();
+      if (!association) return res.sendStatus(404);
+      return res.status(400).render('notification-settings', notificationSettingsView(association, { channels }, error.message));
+    }
+    await NotificationSettings.findOneAndUpdate({ association: req.params.associationId }, { $set: { channels, ...reminderDays } }, { upsert: true, runValidators: true });
     req.session.notice = '通知設定を保存しました。';
     res.redirect(`/associations/${req.params.associationId}/manage`);
   } catch (error) { next(error); }
