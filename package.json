@@ -15,7 +15,7 @@
     "security:check": "node src/cli/checkSecurityConfig.js"
   },
   "engines": {
-    "node": "22.x"
+    "node": "24.x"
   },
   "dependencies": {
     "@simplewebauthn/browser": "^14.0.0",
